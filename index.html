@@ -2614,11 +2614,7 @@ function openSlip(no){
       <div class="pct">ชำระแล้ว ${s.pct.toFixed(0)}% ของยอดทั้งสัญญา</div>
 
       ${s.st==='closed'
-        ? `<div class="next done"><b>ชำระครบตามสัญญาแล้ว ขอบคุณครับ</b></div>`
-        : need>0
-          ? `<div class="next"><span>ยอดที่ต้องชำระตอนนี้<br>ชำระถึงวันที่ ${
-              s.paidThru?thDate(s.paidThru):'—'}</span><b>${B(need)}</b></div>`
-          : `<div class="next done"><b>ชำระถึงวันที่ ${thDate(s.paidThru)} แล้ว ยังไม่ต้องจ่ายเพิ่ม</b></div>`}
+        ? `<div class="next done"><b>ชำระครบตามสัญญาแล้ว ขอบคุณครับ</b></div>` : ''}
 
       <div class="rows">รายการชำระล่าสุด</div>
       <table><thead><tr><th>วันที่ชำระ</th><th class="r">จำนวนเงิน</th><th class="r">วัน</th></tr></thead>
@@ -2646,11 +2642,6 @@ function slipText(c){
     'เริ่มสัญญา: '+thDate(c.start)+' · หมดสัญญา: '+thDate(c.end),
     'ชำระมาแล้ว: '+B(s.paid)+' บาท ('+Math.floor(s.instPaid)+'/'+c.days+' วัน)',
     'คงเหลือ: '+B(s.remain)+' บาท'];
-  if(s.st!=='closed'){
-    L.push('ชำระถึงวันที่: '+(s.paidThru?thDate(s.paidThru):'ยังไม่ได้ชำระ'));
-    L.push(need>0 ? 'ยอดที่ต้องชำระตอนนี้: '+B(need)+' บาท'
-                  : 'ชำระล่วงหน้าแล้ว ยังไม่ต้องจ่ายเพิ่ม');
-  }
   if(s.st==='closed') L.push('สถานะ: ชำระครบตามสัญญาแล้ว');
   if(ps.length){ L.push('','ชำระล่าสุด:');
     ps.slice(0,5).forEach(p=>L.push('  '+thDate(p.paid||p.date)+' = '+B(p.amount)+' บาท')); }
