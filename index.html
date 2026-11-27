@@ -1376,9 +1376,16 @@ let DB=null, inbox=[], visits=[], handovers=[], dbOn=false;
 function syncLabel(txt,ok){const e=document.getElementById('syncState');
   e.textContent=txt; e.style.color=ok?'var(--ok)':'var(--muted)'}
 const roundOf = r => r.round_date || r.paid_at;   // วันที่ลงบัญชี (ของเก่าไม่มีก็ใช้วันรับเงิน)
+// เรียงรายการรับเงิน: วันล่าสุดอยู่บน · วันเดียวกันให้เรียงตามเวลาที่บันทึกจริง
+function payNewestFirst(a,b){
+  const da=String(a.paid||a.date), db=String(b.paid||b.date);
+  if(da!==db) return db.localeCompare(da);
+  return String(b.at||'').localeCompare(String(a.at||''));
+}
 function rebuildPayments(){
   payments = SEEDED.concat(inbox.filter(r=>r.status==='approved')
     .map(r=>({no:r.contract_no,date:roundOf(r),paid:r.paid_at||roundOf(r),
+              at:String(r.created_at||''),            // เวลาที่บันทึก ใช้เรียงเมื่อวันที่ซ้ำกัน
               amount:Number(r.amount)||0})));
 }
 async function initDB(){
@@ -1914,7 +1921,7 @@ function renderDetail(){
   const eb=document.getElementById('cdEditBox');
   if(cdEditing) openCdEdit(); else { eb.hidden=true; eb.innerHTML=''; }
   document.getElementById('cdRounds').innerHTML = roundsTableHTML(c);
-  const ps = payments.filter(p=>p.no===c.no).sort((a,b)=>b.date.localeCompare(a.date));
+  const ps = payments.filter(p=>p.no===c.no).sort(payNewestFirst);
   const rp = c.amount/c.total;
   document.getElementById('cdHistory').innerHTML =
     `<thead><tr><th>วันรับเงินจริง</th><th>วันที่ลงบัญชี</th><th class="r">ยอดที่เก็บได้</th><th class="r">ตัดเงินต้น</th><th class="r">กำไร (ดอก)</th><th class="r">คิดเป็นวัน</th></tr></thead><tbody>`+
@@ -2569,8 +2576,7 @@ async function tick(key){
 let slipNo=null;
 function slipData(c){
   const s=state(c);
-  const ps=payments.filter(p=>p.no===c.no)
-    .sort((a,b)=>String(b.paid||b.date).localeCompare(String(a.paid||a.date)));
+  const ps=payments.filter(p=>p.no===c.no).sort(payNewestFirst);
   const next=rounds(c).find(r=>d(r.date)>TODAY) || null;   // วันเก็บครั้งถัดไปจริง
   const need=Math.round(s.collectNext);
   // จ่ายยอดนี้แล้วจะคุ้มถึงวันไหน
