@@ -10,12 +10,16 @@ img{max-width:100%}
 [hidden]{display:none!important}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <script>
-/* ===== ตั้งค่า Supabase: แก้ 2 บรรทัดนี้ให้เป็นของโปรเจกต์คุณ ===== */
-const SUPABASE_URL  = 'https://izzptrmzhgpwdxinmfnr.supabase.co';
-const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6enB0cm16aGdwd2R4aW5tZm5yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NTA4MDYsImV4cCI6MjEwNzUyNjgwNn0.5u_5RQP6H-2yRiSQBW7EEeS_GS-2NU4QVj-VjsPjk2c';
+/* ===== ตั้งค่า Supabase =====
+   ค่าจริงอยู่ในไฟล์ config.js แยกต่างหาก อัปไฟล์นี้ทับกี่ครั้งค่าก็ไม่หาย
+   ถ้าไม่มี config.js จะถอยมาใช้ค่าด้านล่างนี้แทน (ของเก่าที่เคยแก้ในไฟล์) */
+const CFG = (typeof window.LOAN_CONFIG === 'object' && window.LOAN_CONFIG) || {};
+const SUPABASE_URL  = CFG.url || 'https://xxxxxxxxxxxx.supabase.co';
+const SUPABASE_KEY  = CFG.key || 'PUT-YOUR-ANON-PUBLIC-KEY-HERE';
 /* true = โหมดเดโม มีลูกค้าตัวอย่าง 12 ราย / false = เริ่มจากศูนย์ตอนใช้จริง */
-const DEMO_SEED = false;
+const DEMO_SEED = false;   // เวอร์ชันจริง: ใช้ข้อมูลจาก Supabase อย่างเดียว
 const BUCKET = 'loan-photos';
 
 const SB_URL = String(SUPABASE_URL).trim().replace(/\/+$/, '');
@@ -24,7 +28,8 @@ const SB = (SB_URL.includes('xxxxxxxxxxxx') || !window.supabase)
 
 /* ตรวจค่าที่ตั้งไว้ก่อน เพื่อบอกสาเหตุได้ตรงจุดเวลาเชื่อมต่อไม่ติด */
 const SB_CFG_ERR = (() => {
-  if(!SB) return '';
+  if(!SB) return 'ยังไม่ได้ตั้งค่าการเชื่อมต่อ · ต้องมีไฟล์ config.js วางคู่กับ index.html '
+               + 'และใส่ Project URL กับ anon public key ให้ครบ';
   if(location.protocol === 'file:')
     return 'กำลังเปิดไฟล์จากเครื่องโดยตรง (file://) · เบราว์เซอร์จะบล็อกการเชื่อมต่อ '
          + 'ต้องเปิดผ่านเว็บจริง เช่น GitHub Pages หรือ Netlify';
@@ -191,7 +196,20 @@ function pendingGate(name){
 }
 
 async function startAuth(){
-  if(!SB){ initDB(); return }                      // ยังไม่ตั้งค่า Supabase = ลองในเครื่อง
+  if(!SB){
+    // ไม่มีค่าเชื่อมต่อ · ถ้าเปิดจากเว็บจริงต้องฟ้องให้ชัด ไม่ใช่เงียบแล้วโชว์หน้าว่าง
+    if(location.protocol.startsWith('http')){
+      document.body.innerHTML =
+        '<div style="max-width:520px;margin:12vh auto;padding:0 20px;font-family:sans-serif;line-height:1.7">'
+        + '<h2 style="margin:0 0 10px">ยังเชื่อมต่อฐานข้อมูลไม่ได้</h2>'
+        + '<p style="color:#b4262a;font-weight:600">ไม่พบไฟล์ config.js หรือค่าในไฟล์ยังไม่ถูกตั้ง</p>'
+        + '<p>ข้อมูลทั้งหมดยังอยู่ครบใน Supabase ไม่ได้หายไปไหน '
+        + 'หน้านี้แค่ยังไม่รู้ว่าจะไปอ่านจากที่ไหน</p>'
+        + '<p>วิธีแก้: วางไฟล์ <b>config.js</b> ไว้โฟลเดอร์เดียวกับ index.html '
+        + 'แล้วใส่ Project URL กับ anon public key จาก Supabase → Settings → API</p></div>';
+      return;
+    }
+    initDB(); return;                              // เปิดจากไฟล์ในเครื่อง = โหมดลองใช้
   const {data:{session}} = await SB.auth.getSession();
   if(session) return enterApp(session.user);
   authGateHTML('login');
