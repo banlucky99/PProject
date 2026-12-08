@@ -1206,6 +1206,9 @@ button.ghost:hover{background:var(--surface-2)}
       <button class="ghost" id="slipImg">บันทึกรูป</button>
       <button class="ghost" id="slipCopy">คัดลอกข้อความ</button>
       <button class="ghost" id="slipClose">ปิด</button></span></header>
+    <label class="fmini" style="display:flex;align-items:center;gap:7px;padding:10px 14px 0;cursor:pointer">
+      <input type="checkbox" id="slipDays" style="width:16px;height:16px;flex:0 0 auto">
+      แสดงจำนวนวันในสลิป</label>
     <div style="padding:14px"><div class="slip" id="slipBody"></div></div>
     <p class="fmini" id="slipMsg" style="padding:0 14px 15px">แคปหน้าจอส่วนนี้ส่งให้ลูกค้าได้เลย หรือกดบันทึกเป็นรูป</p>
   </div>
@@ -2689,9 +2692,11 @@ function slipData(c){
   const coverTo=iso(addDays(d(c.start), Math.min(c.days, Math.floor((s.paid+need)/c.daily))-1));
   return {s,ps,next,need,coverTo};
 }
+let slipDays = (()=>{ try{ return localStorage.getItem('slipDays')!=='0' }catch(e){ return true } })();
 function openSlip(no){
   const c=contracts.find(x=>x.no===no); if(!c) return;
   slipNo=no;
+  const cb=document.getElementById('slipDays'); if(cb) cb.checked=slipDays;
   const {s,ps,next,need,coverTo}=slipData(c);
   const daysLeft=Math.max(0,dayDiff(d(c.end),TODAY));
   const shown=ps.slice(0,6);
@@ -2712,9 +2717,10 @@ function openSlip(no){
 
       <div class="two">
         <div class="paid"><div class="k">ชำระมาแล้ว</div><div class="v">${B(s.paid)}</div>
-          <div class="s">${DN(s.instPaid)} จาก ${c.days} วัน</div></div>
+          <div class="s">${slipDays?DN(s.instPaid)+' จาก '+c.days+' วัน':'จากทั้งหมด '+B(c.total)}</div></div>
         <div class="left"><div class="k">คงเหลือต้องชำระ</div><div class="v">${B(s.remain)}</div>
-          <div class="s">${s.st==='closed'?'ไม่มียอดค้าง':'อีก '+DN(s.remain/c.daily)+' วัน'}</div></div>
+          <div class="s">${s.st==='closed'?'ไม่มียอดค้าง'
+            :slipDays?'อีก '+DN(s.remain/c.daily)+' วัน':'ถึงวันที่ '+thDate(c.end)}</div></div>
       </div>
       <div class="pbar"><i style="width:${s.pct}%"></i></div>
       <div class="pct">ชำระแล้ว ${s.pct.toFixed(0)}% ของยอดทั้งสัญญา</div>
@@ -2723,14 +2729,15 @@ function openSlip(no){
         ? `<div class="next done"><b>ชำระครบตามสัญญาแล้ว ขอบคุณครับ</b></div>` : ''}
 
       <div class="rows">รายการชำระล่าสุด</div>
-      <table><thead><tr><th>วันที่ชำระ</th><th class="r">จำนวนเงิน</th><th class="r">วัน</th></tr></thead>
+      <table><thead><tr><th>วันที่ชำระ</th><th class="r">จำนวนเงิน</th>${
+        slipDays?'<th class="r">วัน</th>':''}</tr></thead>
       <tbody>${shown.map(p=>`<tr><td>${thDate(p.paid||p.date)}${(p.paid&&p.paid!==p.date)
           ?`<span style="color:#6b7b80"> · ลงบัญชี ${thDate(p.date)}</span>`:''}</td>
         <td class="r">${B(p.amount)}</td>
-        <td class="r">${DN(p.amount/c.daily)}</td></tr>`).join('')
-        || '<tr><td colspan="3" style="color:#6b7b80">ยังไม่มีรายการชำระ</td></tr>'}</tbody>
+        ${slipDays?`<td class="r">${DN(p.amount/c.daily)}</td>`:''}</tr>`).join('')
+        || `<tr><td colspan="${slipDays?3:2}" style="color:#6b7b80">ยังไม่มีรายการชำระ</td></tr>`}</tbody>
       ${ps.length?`<tfoot><tr><td>รวมชำระมาแล้วทั้งหมด</td><td class="r">${B(s.paid)}</td>
-        <td class="r">${DN(s.instPaid)}</td></tr></tfoot>`:''}
+        ${slipDays?`<td class="r">${DN(s.instPaid)}</td>`:''}</tr></tfoot>`:''}
       </table>
       ${ps.length>shown.length?`<div class="pct" style="text-align:left;margin:7px 0 0">
         แสดง ${shown.length} รายการล่าสุด จากทั้งหมด ${ps.length} รายการ</div>`:''}
@@ -2746,13 +2753,18 @@ function slipText(c){
     'ชื่อ: '+c.name, 'สัญญา: '+c.no,
     'ยอดกู้: '+B(c.amount)+' บาท · ผ่อนวันละ '+B(c.daily)+' บาท',
     'เริ่มสัญญา: '+thDate(c.start)+' · หมดสัญญา: '+thDate(c.end),
-    'ชำระมาแล้ว: '+B(s.paid)+' บาท ('+DN(s.instPaid)+'/'+c.days+' วัน)',
+    'ชำระมาแล้ว: '+B(s.paid)+' บาท'+(slipDays?' ('+DN(s.instPaid)+'/'+c.days+' วัน)':''),
     'คงเหลือ: '+B(s.remain)+' บาท'];
   if(s.st==='closed') L.push('สถานะ: ชำระครบตามสัญญาแล้ว');
   if(ps.length){ L.push('','ชำระล่าสุด:');
     ps.slice(0,5).forEach(p=>L.push('  '+thDate(p.paid||p.date)+' = '+B(p.amount)+' บาท')); }
   return L.join('\n');
 }
+document.getElementById('slipDays').onchange=e=>{
+  slipDays=e.target.checked;
+  try{ localStorage.setItem('slipDays', slipDays?'1':'0') }catch(x){}
+  if(slipNo) openSlip(slipNo);                  // วาดสลิปใหม่ให้ตรงกับที่เลือก
+};
 document.getElementById('slipClose').onclick=()=>{document.getElementById('slipSheet').hidden=true};
 document.getElementById('slipSheet').onclick=ev=>{ if(ev.target.id==='slipSheet') ev.currentTarget.hidden=true };
 document.getElementById('slipCopy').onclick=async()=>{
