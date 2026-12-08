@@ -24,7 +24,7 @@ const SB = (SB_URL.includes('xxxxxxxxxxxx') || !window.supabase)
 
 /* ตรวจค่าที่ตั้งไว้ก่อน เพื่อบอกสาเหตุได้ตรงจุดเวลาเชื่อมต่อไม่ติด */
 const SB_CFG_ERR = (() => {
-  if(!SB) return 'ยังไม่ได้ใส่ค่าเชื่อมต่อในไฟล์ index.html (บรรทัดที่ 15-16)';
+  if(!SB) return '';
   if(location.protocol === 'file:')
     return 'กำลังเปิดไฟล์จากเครื่องโดยตรง (file://) · เบราว์เซอร์จะบล็อกการเชื่อมต่อ '
          + 'ต้องเปิดผ่านเว็บจริง เช่น GitHub Pages หรือ Netlify';
@@ -55,7 +55,6 @@ function authErr(e){
 
 /* ---- อะแดปเตอร์: ให้โค้ดแอปเรียกใช้เหมือนเดิมทุกบรรทัด ---- */
 const PK = {contracts:'no'};
-const QUIET = {settings:1};   // ตารางเสริม ถ้ายังไม่มีก็ไม่ต้องขึ้นเตือน
 const LOADED = {};          // กี่แถวที่อ่านมาได้จากแต่ละตาราง
 function sbSnap(table, cb){
   const key = PK[table] || 'id';
@@ -64,7 +63,7 @@ function sbSnap(table, cb){
     if(error){
       console.warn(table, error.message);
       LOADED[table] = 'error: ' + error.message;
-      if(!QUIET[table]) syncLabel('อ่านตาราง ' + table + ' ไม่ได้ · ' + error.message, false);
+      syncLabel('อ่านตาราง ' + table + ' ไม่ได้ · ' + error.message, false);
       if(typeof renderMoney==='function') renderMoney();
       return;
     }
@@ -191,43 +190,9 @@ function pendingGate(name){
   document.getElementById('auOut').onclick = async () => { await SB.auth.signOut(); location.reload() };
 }
 
-// ถ้าขั้นตอนเริ่มระบบพังตรงไหน ต้องขึ้นข้อความบอก ไม่ใช่ค้างหน้าขาว
-function fatalScreen(title, detail){
-  document.body.innerHTML =
-    '<div style="max-width:560px;margin:10vh auto;padding:0 20px;font-family:sans-serif;line-height:1.7">'
-    + '<h2 style="margin:0 0 10px">' + title + '</h2>'
-    + '<p style="color:#b4262a;font-weight:600;word-break:break-word">' + detail + '</p>'
-    + '<p>ข้อมูลทั้งหมดยังอยู่ครบใน Supabase ไม่ได้หายไปไหน หน้านี้แค่เข้าไปอ่านไม่ได้</p>'
-    + '<p style="color:#5c6b70;font-size:14px">ถ้าข้อความข้างบนพูดถึง API key ให้คัดลอก '
-    + 'anon public key จาก Supabase → Settings → API Keys มาใส่ใหม่ที่บรรทัด 16 ของ index.html</p>'
-    + '<p><button onclick="location.reload()" style="padding:10px 18px;font-size:15px">ลองใหม่</button></p>'
-    + '</div>';
-}
 async function startAuth(){
-  try{ await startAuthInner() }
-  catch(e){ fatalScreen('เริ่มระบบไม่สำเร็จ', (e && e.message) || String(e)) }
-}
-async function startAuthInner(){
-  if(!SB){
-    // ไม่มีค่าเชื่อมต่อ · ถ้าเปิดจากเว็บจริงต้องฟ้องให้ชัด ไม่ใช่เงียบแล้วโชว์หน้าว่าง
-    if(location.protocol.startsWith('http')){
-      document.body.innerHTML =
-        '<div style="max-width:520px;margin:12vh auto;padding:0 20px;font-family:sans-serif;line-height:1.7">'
-        + '<h2 style="margin:0 0 10px">ยังเชื่อมต่อฐานข้อมูลไม่ได้</h2>'
-        + '<p style="color:#b4262a;font-weight:600">ค่าเชื่อมต่อในไฟล์ index.html ยังเป็นค่าตัวอย่าง</p>'
-        + '<p>ข้อมูลทั้งหมดยังอยู่ครบใน Supabase ไม่ได้หายไปไหน '
-        + 'หน้านี้แค่ยังไม่รู้ว่าจะไปอ่านจากที่ไหน</p>'
-        + '<p>วิธีแก้: เปิด index.html แก้บรรทัดที่ 15-16 ใส่ Project URL กับ anon public key '
-        + 'จาก Supabase → Settings → API แล้วอัปขึ้นใหม่</p></div>';
-      return;
-    }
-    initDB(); return;                              // เปิดจากไฟล์ในเครื่อง = โหมดลองใช้
-  const got = await Promise.race([
-    SB.auth.getSession(),
-    new Promise((_,rej)=>setTimeout(()=>rej(new Error(
-      'ติดต่อ Supabase ไม่ได้ภายใน 15 วินาที · ตรวจ Project URL กับอินเทอร์เน็ต')),15000))
-  ]);
-  const session = got && got.data && got.data.session;
+  if(!SB){ initDB(); return }                      // ยังไม่ตั้งค่า Supabase = ลองในเครื่อง
+  const {data:{session}} = await SB.auth.getSession();
   if(session) return enterApp(session.user);
   authGateHTML('login');
 }
@@ -236,10 +201,6 @@ async function enterApp(user){
   APP_USER = user;
   let role = 'collector', name = toUser(user.email), note = '';
   const {data, error} = await SB.from('profiles').select('role,name').eq('id', user.id).maybeSingle();
-  if(error && /api key|jwt|401|invalid/i.test(error.message||'')){
-    fatalScreen('กุญแจเชื่อมต่อไม่ถูกต้อง', 'Supabase ตอบกลับว่า: ' + error.message);
-    return;
-  }
   if(error) role = 'owner';                        // ยังไม่ได้สร้างตาราง profiles = ช่วงตั้งระบบ
   else if(data){ role = data.role || 'pending'; name = data.name || name }
   else { role = 'pending'; note = 'ยังไม่มีโปรไฟล์ในระบบ' }
@@ -895,7 +856,6 @@ button.ghost:hover{background:var(--surface-2)}
           <div class="form">
             <label>ชื่อลูกค้า<input id="nName" placeholder="ชื่อ-นามสกุล"></label>
             <label>เบอร์โทร<input id="nPhone" placeholder="08x-xxx-xxxx"></label>
-            <label>รหัสลูกค้า<input id="nCust" placeholder="เว้นว่าง = ออกรหัสใหม่"></label>
             <label>แผนผ่อน<select id="nPlan">
               <option>28 วัน</option><option selected>60 วัน</option>
               <option value="custom">กำหนดเอง</option></select></label>
@@ -908,7 +868,6 @@ button.ghost:hover{background:var(--surface-2)}
               placeholder="ใส่ยอดที่หักจริง"></label>
             <button class="go" id="nSave">เปิดสัญญา</button>
           </div>
-          <p class="note" id="nOldNote" hidden></p>
           <div class="split" id="nSplit"></div>
           <p class="note" id="nUpfNote" hidden style="color:var(--accent)"></p>
           <p class="note" id="nCash"></p>
@@ -1305,8 +1264,6 @@ const THM=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.
 const thDate = s => { const x = typeof s==='string'?d(s):s; return `${x.getDate()} ${THM[x.getMonth()]} ${x.getFullYear()+543}`; };
 const thShort = x => `${x.getDate()}/${x.getMonth()+1}`;
 const B = n => Math.round(n).toLocaleString('th-TH');
-// จำนวนวัน: จ่ายไม่ลงตัวกับค่างวดก็บอกตามจริง เช่น 1,000 ที่วันละ 400 = 2.5 วัน
-const DN = v => String(Math.round((Number(v)||0)*100)/100);
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function rateFor(amount,plan,days,interest){
@@ -1451,16 +1408,6 @@ async function initDB(){
     visits = s.docs.map(x=>({id:x.id,...x.data()})); renderInbox(); }, ()=>{});
   DB.collection('handovers').onSnapshot(s=>{
     handovers = s.docs.map(x=>({id:x.id,...x.data()})); renderInbox(); }, ()=>{});
-  // เงินทุนตั้งต้น: เก็บไว้ในฐานข้อมูล ทุกเครื่องจะได้เห็นเลขเดียวกัน
-  DB.collection('settings').onSnapshot(s=>{
-    const row = s.docs.find(x=>x.id==='capital');
-    if(!row) return;
-    const v = Number(row.data().value);
-    if(!isFinite(v) || v===CAPITAL) return;
-    CAPITAL = v;
-    try{ localStorage.setItem('capital', v) }catch(e){}
-    renderAll();
-  }, ()=>{});
 }
 // เก็บข้อความ error ล่าสุดจากฐานข้อมูล เพื่อบอกสาเหตุจริงแทนคำว่า "ไม่สำเร็จ" เฉย ๆ
 let lastDbError='';
@@ -1981,7 +1928,7 @@ function renderDetail(){
     (ps.length?ps.map(p=>`<tr><td>${thDate(p.paid||p.date)}</td>
       <td style="color:var(--muted)">${thDate(p.date)}</td><td class="r">${B(p.amount)}</td>
       <td class="r">${B(p.amount*rp)}</td><td class="r">${B(p.amount*(1-rp))}</td>
-      <td class="r">${DN(p.amount/c.daily)}</td></tr>`).join('')
+      <td class="r">${(p.amount/c.daily).toFixed(0)}</td></tr>`).join('')
      :`<tr><td colspan="6" style="color:var(--muted)">ยังไม่มีรายการเก็บเงิน</td></tr>`)+'</tbody>';
 }
 document.getElementById('cdClose').onclick=()=>{selected=null;cdEditing=false;renderCust()};
@@ -2069,38 +2016,8 @@ function nVals(){
     days: custom?Number(document.getElementById('nDays').value)||0:0,
     interest: custom?Number(document.getElementById('nInt').value)||0:0};
 }
-// ---------- เปิดสัญญาเอง: จับลูกค้าเก่าให้ได้รหัสเดิม ----------
-const custTouched={n:false};            // พิมพ์รหัสเองแล้ว ระบบจะไม่ทับ
-function findCustCode(name,phone){
-  const p=String(phone||'').replace(/\D/g,'');
-  const nm=String(name||'').trim();
-  let hits=[], by='เบอร์';
-  if(p.length>=9) hits=contracts.filter(c=>String(c.phone||'').replace(/\D/g,'')===p);
-  if(!hits.length && nm.length>=4){
-    hits=contracts.filter(c=>String(c.name||'').trim()===nm); by='ชื่อ';
-  }
-  if(!hits.length) return null;
-  const id=hits.map(c=>String(c.id)).sort()[0];          // ถ้าเจอหลายรหัส เอารหัสเก่าสุด
-  const all=contracts.filter(c=>String(c.id)===id);
-  return {id, name:(all[0]||hits[0]).name, n:all.length, by};
-}
-function nLookup(){
-  const el=document.getElementById('nCust'), note=document.getElementById('nOldNote');
-  const nm=String(document.getElementById('nName').value||'').trim();
-  const hit=findCustCode(nm, document.getElementById('nPhone').value);
-  if(!custTouched.n) el.value = hit ? hit.id : '';
-  if(hit){
-    note.hidden=false; note.style.color='var(--accent)';
-    note.textContent=`ลูกค้าเก่า · ${hit.name} รหัส ${hit.id} มี ${hit.n} ใบแล้ว (เจอจาก${hit.by})`
-      + ` — ใบนี้จะใช้รหัสเดิม ถ้าเป็นคนละคนให้ลบรหัสในช่องออก`;
-  }else{
-    note.hidden = !nm; note.style.color='var(--muted)';
-    note.textContent=`ลูกค้าใหม่ · จะได้รหัส ${nextCustId()}`;
-  }
-}
 function loanPreview(){
   const v=nVals(), amt=v.amt;
-  nLookup();
   document.getElementById('nAmtC').hidden = document.getElementById('nAmt').value!=='custom';
   document.getElementById('nDaysC').hidden = !v.custom;
   document.getElementById('nIntC').hidden = !v.custom;
@@ -2128,8 +2045,6 @@ function loanPreview(){
   document.getElementById('nCash').style.color = out>t.cash?'var(--bad)':'var(--muted)';
 }
 ['nAmtCustom','nDays','nInt'].forEach(id=>document.getElementById(id).oninput=loanPreview);
-['nName','nPhone'].forEach(id=>document.getElementById(id).oninput=nLookup);
-document.getElementById('nCust').oninput=()=>{custTouched.n=true};
 document.getElementById('nUpfAmt').oninput=()=>{upfrontTouched.n=true;loanPreview()};
 ['nPlan','nAmt','nStart'].forEach(id=>document.getElementById(id).onchange=
   id==='nPlan'?fillLoanAmounts:loanPreview);
@@ -2139,19 +2054,15 @@ document.getElementById('nSave').onclick=async()=>{
   if(!name){t.hidden=false;t.style.color='var(--bad)';t.textContent='ใส่ชื่อลูกค้าก่อน';return}
   const v=nVals();
   if(!v.amt||(v.custom&&!v.days)){t.hidden=false;t.style.color='var(--bad)';t.textContent='ใส่ยอดกู้และจำนวนวันให้ครบก่อน';return}
-  const cid=String(document.getElementById('nCust').value||'').replace(/\D/g,'');
   const c=await createContract({name,phone:document.getElementById('nPhone').value.trim(),
-    cust_id: cid ? cid.padStart(4,'0') : null,
     plan:v.plan,amount:v.amt,days:v.days||null,interest:v.custom?v.interest:null,
     upfront_mode:'custom',
     upfront_amt:Number(document.getElementById('nUpfAmt').value)||0,
     start:document.getElementById('nStart').value||iso(TODAY)});
   if(!c){t.hidden=false;t.style.color='var(--bad)';t.textContent='เปิดสัญญาไม่สำเร็จ · '+(lastDbError||'ลองอีกครั้ง');return}
   document.getElementById('nName').value='';document.getElementById('nPhone').value='';
-  document.getElementById('nCust').value='';custTouched.n=false;
-  document.getElementById('nOldNote').hidden=true;
   t.hidden=false;t.style.color='var(--ok)';
-  t.textContent=`เปิดสัญญา ${c.no} ให้ ${name} แล้ว · รหัสลูกค้า ${c.id} · งวดละ ${B(c.daily*7)} บาท (7 วัน)`;
+  t.textContent=`เปิดสัญญา ${c.no} ให้ ${name} แล้ว · งวดละ ${B(c.daily*7)} บาท (7 วัน)`;
   renderAll();
 };
 
@@ -2695,9 +2606,9 @@ function openSlip(no){
 
       <div class="two">
         <div class="paid"><div class="k">ชำระมาแล้ว</div><div class="v">${B(s.paid)}</div>
-          <div class="s">${DN(s.instPaid)} จาก ${c.days} วัน</div></div>
+          <div class="s">${Math.floor(s.instPaid)} จาก ${c.days} วัน</div></div>
         <div class="left"><div class="k">คงเหลือต้องชำระ</div><div class="v">${B(s.remain)}</div>
-          <div class="s">${s.st==='closed'?'ไม่มียอดค้าง':'อีก '+DN(s.remain/c.daily)+' วัน'}</div></div>
+          <div class="s">${s.st==='closed'?'ไม่มียอดค้าง':'อีก '+Math.ceil(s.remain/c.daily)+' วัน'}</div></div>
       </div>
       <div class="pbar"><i style="width:${s.pct}%"></i></div>
       <div class="pct">ชำระแล้ว ${s.pct.toFixed(0)}% ของยอดทั้งสัญญา</div>
@@ -2710,10 +2621,10 @@ function openSlip(no){
       <tbody>${shown.map(p=>`<tr><td>${thDate(p.paid||p.date)}${(p.paid&&p.paid!==p.date)
           ?`<span style="color:#6b7b80"> · ลงบัญชี ${thDate(p.date)}</span>`:''}</td>
         <td class="r">${B(p.amount)}</td>
-        <td class="r">${DN(p.amount/c.daily)}</td></tr>`).join('')
+        <td class="r">${(p.amount/c.daily).toFixed(0)}</td></tr>`).join('')
         || '<tr><td colspan="3" style="color:#6b7b80">ยังไม่มีรายการชำระ</td></tr>'}</tbody>
       ${ps.length?`<tfoot><tr><td>รวมชำระมาแล้วทั้งหมด</td><td class="r">${B(s.paid)}</td>
-        <td class="r">${DN(s.instPaid)}</td></tr></tfoot>`:''}
+        <td class="r">${Math.floor(s.instPaid)}</td></tr></tfoot>`:''}
       </table>
       ${ps.length>shown.length?`<div class="pct" style="text-align:left;margin:7px 0 0">
         แสดง ${shown.length} รายการล่าสุด จากทั้งหมด ${ps.length} รายการ</div>`:''}
@@ -2729,7 +2640,7 @@ function slipText(c){
     'ชื่อ: '+c.name, 'สัญญา: '+c.no,
     'ยอดกู้: '+B(c.amount)+' บาท · ผ่อนวันละ '+B(c.daily)+' บาท',
     'เริ่มสัญญา: '+thDate(c.start)+' · หมดสัญญา: '+thDate(c.end),
-    'ชำระมาแล้ว: '+B(s.paid)+' บาท ('+DN(s.instPaid)+'/'+c.days+' วัน)',
+    'ชำระมาแล้ว: '+B(s.paid)+' บาท ('+Math.floor(s.instPaid)+'/'+c.days+' วัน)',
     'คงเหลือ: '+B(s.remain)+' บาท'];
   if(s.st==='closed') L.push('สถานะ: ชำระครบตามสัญญาแล้ว');
   if(ps.length){ L.push('','ชำระล่าสุด:');
@@ -2820,9 +2731,9 @@ function openCard(no){
       </div>
       <div class="two">
         <div class="paid"><div class="k">ชำระมาแล้ว</div><div class="v">${B(s.paid)}</div>
-          <div class="s">${DN(s.instPaid)} จาก ${c.days} วัน</div></div>
+          <div class="s">${Math.floor(s.instPaid)} จาก ${c.days} วัน</div></div>
         <div class="left"><div class="k">คงเหลือ</div><div class="v">${B(s.remain)}</div>
-          <div class="s">${s.st==='closed'?'ปิดสัญญาแล้ว':'อีก '+DN(s.remain/c.daily)+' วัน'}</div></div>
+          <div class="s">${s.st==='closed'?'ปิดสัญญาแล้ว':'อีก '+Math.ceil(s.remain/c.daily)+' วัน'}</div></div>
       </div>
       <div class="pbar"><i style="width:${s.pct}%"></i></div>
       ${s.st!=='closed'?`<div class="nextline">ต้องเก็บครั้งถัดไป <b>${B(Math.round(s.collectNext))}</b>
@@ -3455,19 +3366,10 @@ function renderMoney(){
      :'<tr><td colspan="4">ยังไม่มีค่าใช้จ่าย</td></tr>')+
     `</tbody><tfoot><tr><td colspan="3">รวม</td><td class="r"><b>${B(t.exp)}</b></td></tr></tfoot>`;
 }
-let capSaveT=null;
 document.getElementById('mCap').oninput=e=>{
   CAPITAL=Math.max(0,Math.round(Number(e.target.value)||0));
   try{ localStorage.setItem('capital',CAPITAL) }catch(x){}
   renderAll();
-  if(dbOn){                           // บันทึกลงฐานข้อมูล เครื่องอื่นจะได้ตามมาด้วย
-    clearTimeout(capSaveT);
-    const v=CAPITAL;
-    capSaveT=setTimeout(async()=>{
-      try{ await DB.doc('settings/capital').set({value:v}) }
-      catch(err){ syncLabel('บันทึกเงินทุนตั้งต้นไม่ได้ · '+dbErrText(err),false) }
-    },800);
-  }
 };
 document.getElementById('mReal').oninput=e=>{
   try{ localStorage.setItem('cashReal',e.target.value) }catch(x){}
