@@ -11,7 +11,7 @@ img{max-width:100%}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-/* ===== ตั้งค่า Supabase: แก้ 2 บรรทัดนี้ให้เป็นของโปรเจกต์คุณ ===== */
+โอเค/* ===== ตั้งค่า Supabase: แก้ 2 บรรทัดนี้ให้เป็นของโปรเจกต์คุณ ===== */
 const SUPABASE_URL  = 'https://izzptrmzhgpwdxinmfnr.supabase.co';
 const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6enB0cm16aGdwd2R4aW5tZm5yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NTA4MDYsImV4cCI6MjEwNzUyNjgwNn0.5u_5RQP6H-2yRiSQBW7EEeS_GS-2NU4QVj-VjsPjk2c';
 /* true = โหมดเดโม มีลูกค้าตัวอย่าง 12 ราย / false = เริ่มจากศูนย์ตอนใช้จริง */
@@ -71,30 +71,60 @@ function authErr(e){
 
 /* ---- อะแดปเตอร์: ให้โค้ดแอปเรียกใช้เหมือนเดิมทุกบรรทัด ---- */
 const PK = {contracts:'no'};
-const QUIET = {settings:1};   // ตารางเสริม ถ้ายังไม่มีก็ไม่ต้องขึ้นเตือน
+const QUIET = {settings:1, cash_counts:1};   // ตารางเสริม ถ้ายังไม่มีก็ไม่ต้องขึ้นเตือน
 const LOADED = {};          // กี่แถวที่อ่านมาได้จากแต่ละตาราง
+const POLL = 120000;        // ถามซ้ำทุก 2 นาที · ของจริงมาทาง realtime อยู่แล้ว
+async function fetchAll(table){
+  const key = PK[table] || 'id', size = 1000; let out = [], from = 0;
+  for(;;){
+    const {data, error, count} = await SB.from(table).select('*', {count:'exact'})
+      .order(key, {ascending:true}).range(from, from + size - 1);
+    if(error) return {data:null, error};
+    out = out.concat(data || []); from = out.length;
+    if(!data || !data.length || (count != null && out.length >= count)) return {data:out, error:null};
+  }
+}
 function sbSnap(table, cb){
   const key = PK[table] || 'id';
+  let timer = null, fails = 0, stop = false, busy = false;
+  const plan = () => {                      // ยิ่งพลาด ยิ่งถี่น้อยลง สูงสุด 16 นาที
+    clearTimeout(timer);
+    if(stop) return;
+    timer = setTimeout(load, POLL * Math.pow(2, Math.min(fails, 3)));
+  };
   const load = async () => {
-    const {data,error} = await SB.from(table).select('*');
+    if(busy) return;
+    if(document.hidden){ plan(); return }   // แท็บไม่ได้เปิดดูอยู่ ไม่ต้องยิง
+    busy = true;
+    let data, error;
+    try{ ({data,error} = await fetchAll(table)) }
+    catch(e){ error = e }
+    busy = false;
     if(error){
-      console.warn(table, error.message);
-      LOADED[table] = 'error: ' + error.message;
-      if(!QUIET[table]) syncLabel('อ่านตาราง ' + table + ' ไม่ได้ · ' + error.message, false);
+      const m = String(error.message || error);
+      fails++;
+      LOADED[table] = 'error: ' + m;
+      // ตารางนี้ยังไม่มีในฐานข้อมูล · ถามซ้ำไปก็ 404 เปล่า ๆ เลิกถาม
+      if(/PGRST205|Could not find the table|does not exist/i.test(m)) stop = true;
+      else console.warn(table, m);
+      if(!QUIET[table] && !stop) syncLabel('อ่านตาราง ' + table + ' ไม่ได้ · ' + m, false);
       if(typeof renderMoney==='function') renderMoney();
-      return;
+      plan(); return;
     }
+    fails = 0;
     LOADED[table] = (data||[]).length;
     cb({docs:(data||[]).map(row=>({id:row[key], data:()=>row}))});
     if(typeof renderMoney==='function') renderMoney();
+    plan();
   };
   load();
   try{
     SB.channel('rt-'+table)
       .on('postgres_changes',{event:'*',schema:'public',table},load).subscribe();
   }catch(e){ console.warn('realtime off', e) }
-  setInterval(load, 30000);           // กันไว้เผื่อ realtime ไม่ทำงาน
-  return () => {};
+  // กลับมาเปิดแท็บอีกครั้ง ค่อยดึงของใหม่ทันที
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) load() });
+  return () => { stop = true; clearTimeout(timer) };
 }
 const SBDB = {
   collection(table){
@@ -278,7 +308,14 @@ async function enterApp(user){
   }
 
   addLogout(name, role, note);
+  if(PAGE === 'admin'){
+    if(role !== 'owner'){ location.replace('index.html'); return }
+    showAdmin();
+  } else if(role === 'owner'){
+    const t = document.getElementById('toAdmin'); if(t) t.onclick = () => location.href = 'admin.html';
+  }
   initDB(); renderAll();
+  if(PAGE === 'admin') document.getElementById('toField').onclick = () => location.href = 'index.html';
 }
 
 /* ---------- จัดการผู้ใช้ (เฉพาะเจ้าของ) ---------- */
@@ -340,13 +377,15 @@ const SBSTORAGE = {
     const name = Date.now()+'-'+Math.random().toString(36).slice(2)+'.jpg';
     const {error} = await SB.storage.from(BUCKET).upload(name, blob, {contentType:'image/jpeg'});
     if(error) throw {code:error.statusCode||'error', message:error.message};
-    const {data} = SB.storage.from(BUCKET).getPublicUrl(name);
-    return {id:name, url:data.publicUrl};
+    const {data, error:e2} = await SB.storage.from(BUCKET).createSignedUrl(name, 60*60*24*3650);
+    if(e2) throw {code:e2.statusCode||'error', message:e2.message};
+    return {id:name, url:data.signedUrl};
   }
 };
 </script>
 </head>
 <body>
+<script>const PAGE='field';</script>
 <title>ระบบเงินกู้รายวัน</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -764,11 +803,27 @@ button.ghost:hover{background:var(--surface-2)}
   .head h1{font-size:21px}
   th,td{padding:8px 10px}
 }
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.subnav button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 14px;cursor:pointer;font:inherit}
+.subnav button[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.xrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.xbars{width:100%;height:auto;display:block}
+.xbars text{fill:var(--muted);font-size:11px}
+.nav button[data-view]{display:none!important}
+#rpYear{width:auto}
+@media(max-width:600px){#tdTable thead{display:none}#tdTable,#tdTable tbody,#tdTable tr{display:block}
+#tdTable tr{display:flex;flex-wrap:wrap;gap:6px 12px;padding:12px;border-bottom:1px solid var(--line);align-items:center}
+#tdTable td{display:block;border:0;padding:0;text-align:left}#tdTable td:first-child{flex:1 0 100%}
+#tdTable td:nth-child(2)::before{content:"ค้าง "}#tdTable td:nth-child(2)::after{content:" วัน"}
+#tdTable td:nth-child(3)::before{content:"ต้องเก็บ "}#tdTable td:nth-child(4)::before{content:"รับแล้ว "}}
+tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
+.neg{color:var(--bad)}
+.xamt{width:92px}
 </style>
 
 <div class="shell" id="app-admin" hidden>
   <nav class="nav" aria-label="เมนูหลัก">
-    <div class="brand"><b>เงินกู้รายวัน</b><span>หลังบ้าน · ปีบัญชี 2569</span></div>
+    <div class="brand"><b>เงินกู้รายวัน</b><span>หลังบ้าน</span></div>
     <button id="toField" class="exit">← หน้าเก็บเงิน</button>
     <button data-view="dash" aria-current="true"><i class="dot"></i>ภาพรวม</button>
     <button data-view="cust"><i class="dot"></i>ลูกค้า &amp; สัญญา</button>
@@ -977,10 +1032,21 @@ button.ghost:hover{background:var(--surface-2)}
         <p>แจกแจงเงินทุกบาทที่เข้าและออก เพื่อหาว่าเงินจริงกับเงินในระบบต่างกันตรงไหน</p></div></div>
       <div class="tiles three" id="moneyTiles"></div>
       <div class="card">
+        <header><h2>ตรวจสอบระบบ</h2>
+          <span style="display:flex;gap:7px;flex-wrap:wrap">
+            <button class="ghost" id="ckCopy">คัดลอกผลตรวจ</button></span></header>
+        <div class="body">
+          <p class="note" style="margin:0 0 10px">เปิดหน้านี้ทั้งมือถือและคอม แล้วเทียบทีละบรรทัด
+            บรรทัดไหนไม่ตรงกันคือต้นเหตุ</p>
+          <div class="split" id="ckBox"></div>
+        </div>
+      </div>
+      <div class="card">
         <header><h2>สมการเงินสด</h2><span class="hint">แก้เงินทุนตั้งต้นได้ถ้าตัวเลขไม่ตรงของจริง</span></header>
         <div class="body">
           <div class="form">
-            <label>เงินทุนตั้งต้น (บาท)<input type="number" id="mCap" step="1000" min="0"></label>
+            <label>เงินทุนตั้งต้น · รวมทุกคน (บาท)<input type="number" id="mCap" readonly
+              title="แก้ทุนรายคนที่หน้า กำไร &amp; ปันผล" style="background:var(--surface-2)"></label>
             <label>เงินสดจริงที่นับได้ (บาท)<input type="number" id="mReal" step="100" min="0"
               placeholder="ใส่ยอดที่นับได้จริง"></label>
           </div>
@@ -1012,14 +1078,28 @@ button.ghost:hover{background:var(--surface-2)}
         <div class="scroll"><table id="monthTable"></table></div>
       </div>
       <div class="card">
-        <header><h2>ส่วนแบ่งหุ้นส่วน</h2><span class="hint">ปรับสัดส่วนได้ตามที่ตกลงกัน</span></header>
+        <header><h2>ทุน &amp; ส่วนแบ่ง</h2><span class="hint">ทุนที่ใส่เข้ามาจริง · ดอกที่ต้องจ่ายคืนทุกเดือน</span></header>
         <div class="body">
           <div class="form">
-            <label>Dgame (ลงทุน 200,000) %<input type="number" id="shareA" value="50" min="0" max="100"></label>
-            <label>เปี๊ยก (ผู้ดำเนินงาน) %<input type="number" id="shareB" value="50" min="0" max="100" disabled></label>
+            <label>ชื่อคนที่ 1<input id="ptNameA"></label>
+            <label>ทุน (บาท)<input type="number" id="ptCapA" step="1000" min="0"></label>
+            <label>ดอกจ่ายคืนเดือนละ<input type="number" id="ptMiA" step="100" min="0"></label>
+          </div>
+          <div class="form" style="margin-top:12px">
+            <label>ชื่อคนที่ 2<input id="ptNameB"></label>
+            <label>ทุน (บาท)<input type="number" id="ptCapB" step="1000" min="0"></label>
+            <label>ดอกจ่ายคืนเดือนละ<input type="number" id="ptMiB" step="100" min="0"></label>
+          </div>
+          <div class="form" style="margin-top:12px">
+            <label>กำไรที่เหลือทั้งหมดเป็นของ<select id="ptOwner"></select></label>
           </div>
           <div class="split" id="shareOut"></div>
-          <p class="note">คิดจากกำไรสุทธิ = ดอกเบี้ยที่เก็บได้จริง − ค่าใช้จ่าย − หนี้เสียที่ตัดออก</p>
+          <p class="note" id="ptPaidNote"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="ghost" id="ptPayNow">บันทึกจ่ายดอกเดือนนี้</button>
+          </div>
+          <p class="note">ทุนใส่เฉพาะเงินที่ควักเข้ามาจริง · กำไรที่เก็บกลับมาไม่ต้องบวกเพิ่ม
+            ระบบรวมให้แล้วในช่องเงินสดกับสินทรัพย์ ถ้าบวกเองจะนับซ้ำ</p>
         </div>
       </div>
     </section>
@@ -1228,8 +1308,22 @@ button.ghost:hover{background:var(--surface-2)}
 // ---------- ข้อมูลตั้งต้น (จาก Excel) ----------
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
-let CAPITAL = 200000;                       // แก้ได้ที่หน้ากระทบยอดเงิน · จำไว้ในเครื่องนี้
-try{ const v=localStorage.getItem('capital'); if(v!==null&&v!=='') CAPITAL=Number(v)||0 }catch(e){}
+// ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
+const BUILD='b1a1b46e';
+const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
+let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
+
+// ---------- ทุนแยกรายคน · รวมกันเป็นเงินทุนตั้งต้นของทั้งระบบ ----------
+// cap = เงินที่ควักเข้ามาจริง · mi = ดอกจ่ายคงที่ต่อเดือนที่ต้องจ่ายคืนคนนี้
+const PT = [{key:'a', name:'ดีเกม', cap:250000, mi:2500},
+            {key:'b', name:'พี่เปี๊ยก', cap:130000, mi:0}];
+let PROFIT_TO = 1;                          // กำไรที่เหลือทั้งหมดเป็นของใคร (ลำดับใน PT)
+try{ const v=localStorage.getItem('profitTo'); if(v!==null&&v!=='') PROFIT_TO=Number(v)||0 }catch(e){}
+try{ const j=JSON.parse(localStorage.getItem('partners2')||'null');
+     if(Array.isArray(j)) j.forEach((x,i)=>{ if(PT[i]) Object.assign(PT[i],x) }) }catch(e){}
+const capSum = () => PT.reduce((a,x)=>a+(Number(x.cap)||0),0);
+let CAPITAL = capSum();
+function ptSaveLocal(){ try{ localStorage.setItem('partners2',JSON.stringify(PT)) }catch(e){} }
 const RATES = [
   {plan:'28 วัน',amount:5000, daily:200,days:28,interest:600},
   {plan:'28 วัน',amount:10000,daily:400,days:28,interest:1200},
@@ -1460,6 +1554,7 @@ async function initDB(){
     rebuildPayments(); renderAll();
   }, e=>syncLabel('ซิงก์ไม่ได้ ('+e.code+')',false));
   DB.collection('contracts').onSnapshot(s=>{
+    LAST_SYNC = new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
     dbContracts = s.docs.map(x=>x.data()).filter(r=>r&&r.no);
     rebuildContracts(); rebuildPayments(); renderAll(); }, ()=>{});
   DB.collection('expenses').onSnapshot(s=>{
@@ -1473,13 +1568,30 @@ async function initDB(){
     handovers = s.docs.map(x=>({id:x.id,...x.data()})); renderInbox(); }, ()=>{});
   // เงินทุนตั้งต้น: เก็บไว้ในฐานข้อมูล ทุกเครื่องจะได้เห็นเลขเดียวกัน
   DB.collection('settings').onSnapshot(s=>{
-    const row = s.docs.find(x=>x.id==='capital');
-    if(!row) return;
-    const v = Number(row.data().value);
-    if(!isFinite(v) || v===CAPITAL) return;
-    CAPITAL = v;
-    try{ localStorage.setItem('capital', v) }catch(e){}
-    renderAll();
+    const get = id => s.docs.find(x=>x.id===id);
+    let hit = false;
+    PT.forEach(pt=>{
+      const c = get('capital_'+pt.key), i = get('interest_'+pt.key);
+      if(c){ const v=Number(c.data().value);
+             if(isFinite(v) && v!==pt.cap){ pt.cap=v; hit=true }
+             const t=c.data().txt;
+             if(t && t!==pt.name){ pt.name=t; hit=true } }
+      if(i){ const v=Number(i.data().value);
+             if(isFinite(v) && v!==pt.mi){ pt.mi=v; hit=true } }
+    });
+    const pto = get('profit_to');
+    if(pto){ const v=Number(pto.data().value);
+             if(isFinite(v) && v!==PROFIT_TO){ PROFIT_TO=v;
+               try{ localStorage.setItem('profitTo',v) }catch(e){} hit=true } }
+    // ของเก่าที่มีแต่ยอดรวม · ยกไปเป็นทุนของคนแรกไว้ก่อน
+    if(!get('capital_a') && !get('capital_b')){
+      const old = get('capital');
+      if(old){ const v=Number(old.data().value);
+               if(isFinite(v) && v!==capSum()){ PT[0].cap=v; PT[1].cap=0; hit=true } }
+    }
+    CAP_SRC='ฐานข้อมูล';
+    if(!hit) return;
+    CAPITAL = capSum(); ptSaveLocal(); renderAll();
   }, ()=>{});
 }
 // เก็บข้อความ error ล่าสุดจากฐานข้อมูล เพื่อบอกสาเหตุจริงแทนคำว่า "ไม่สำเร็จ" เฉย ๆ
@@ -2277,8 +2389,8 @@ document.getElementById('calcPlan').onchange=calcRate;
 function renderProfit(){
   const t=totals();
   document.getElementById('profitTiles').innerHTML=`
-    <div class="tile hero"><div class="k">กำไรสุทธิปี 2569</div><div class="v">${B(t.net)}</div><div class="s">ดอกที่เก็บได้ ${B(t.interestPaid)} − ค่าใช้จ่าย ${B(t.exp)}</div></div>
-    <div class="tile"><div class="k">ยอดเก็บได้ทั้งปี</div><div class="v">${B(t.collected)}</div><div class="s">เงินต้นคืนแล้ว ${B(t.principalPaid)}</div></div>
+    <div class="tile hero"><div class="k">กำไรสุทธิสะสม</div><div class="v">${B(t.net)}</div><div class="s">ดอกที่เก็บได้ ${B(t.interestPaid)} − ค่าใช้จ่าย ${B(t.exp)}</div></div>
+    <div class="tile"><div class="k">ยอดเก็บได้สะสม</div><div class="v">${B(t.collected)}</div><div class="s">เงินต้นคืนแล้ว ${B(t.principalPaid)}</div></div>
     <div class="tile"><div class="k">ดอกค้างรับ</div><div class="v">${B(contracts.reduce((a,c)=>{const s=state(c);return a+(s.st==='pending'||s.st==='void'?0:c.interest-s.interestPaid)},0))}</div><div class="s">จากสัญญาที่ยังเดินอยู่</div></div>
     <div class="tile"><div class="k">หนี้เสียที่ตัดออก</div><div class="v">0</div><div class="s">ยังไม่มีสัญญาเกินกำหนด 30 วัน</div></div>`;
   const rows=THM.map((m,i)=>{
@@ -2304,17 +2416,90 @@ function renderProfit(){
       <th class="r">${B(sum('net'))}</th></tr></tfoot>`;
   renderShare();
 }
-function renderShare(){
-  const a=Math.max(0,Math.min(100,Number(document.getElementById('shareA').value)||0));
-  document.getElementById('shareB').value=100-a;
-  const net=totals().net;
-  document.getElementById('shareOut').innerHTML=
-    `<div>กำไรสุทธิ <b>${B(net)}</b></div>
-     <div>Dgame (${a}%) <b>${B(net*a/100)}</b></div>
-     <div>เปี๊ยก (${100-a}%) <b>${B(net*(100-a)/100)}</b></div>
-     <div>เงินทุน Dgame <b>${B(CAPITAL)}</b></div>`;
+const IPAY = 'ดอกจ่ายทุน';                 // ขึ้นต้นด้วยคำนี้ = ดอกที่จ่ายคืนเจ้าของทุน
+const isIPay = e => /^\s*(ดอกจ่ายทุน|เงินปันผล)/.test(String(e.item||''));
+function ptSaveDb(){                        // เก็บลงฐานข้อมูล ทุกเครื่องจะได้เห็นเลขเดียวกัน
+  if(!dbOn) return;
+  clearTimeout(ptSaveDb.t);
+  ptSaveDb.t=setTimeout(async()=>{
+    try{
+      for(const pt of PT){
+        await DB.doc('settings/capital_'+pt.key).set({value:Number(pt.cap)||0, txt:pt.name});
+        await DB.doc('settings/interest_'+pt.key).set({value:Number(pt.mi)||0});
+      }
+      await DB.doc('settings/capital').set({value:capSum()});
+    }catch(err){ syncLabel('บันทึกทุนไม่สำเร็จ · '+dbErrText(err),false) }
+  },800);
 }
-document.getElementById('shareA').oninput=renderShare;
+function renderShare(){
+  if(!document.getElementById('ptCapA')) return;
+  PT.forEach(pt=>{
+    const k=pt.key.toUpperCase();
+    const n=document.getElementById('ptName'+k), c=document.getElementById('ptCap'+k),
+          m=document.getElementById('ptMi'+k);
+    if(document.activeElement!==n) n.value=pt.name;
+    if(document.activeElement!==c) c.value=Number(pt.cap)||0;
+    if(document.activeElement!==m) m.value=Number(pt.mi)||0;
+  });
+  const sel=document.getElementById('ptOwner');
+  sel.innerHTML=PT.map((pt,i)=>`<option value="${i}" ${i===PROFIT_TO?'selected':''}>${esc(pt.name)}</option>`).join('');
+  const t=totals(), cap=capSum();
+  const iPaid=expenses.filter(isIPay).reduce((a,e)=>a+Number(e.amount||0),0);
+  const run=t.exp-iPaid;                     // ค่าใช้จ่ายเดินงาน ไม่รวมดอกจ่ายทุน
+  const miAll=PT.reduce((a,x)=>a+(Number(x.mi)||0),0);
+  const own=PT[PROFIT_TO]||PT[0];
+  document.getElementById('shareOut').innerHTML=
+    PT.map(pt=>`<div>ทุน ${esc(pt.name)} <b>${B(pt.cap)}</b>
+        <span style="color:var(--muted)">${Number(pt.mi)>0?'ได้ดอก '+B(pt.mi)+'/เดือน':'เจ้าของกำไร'}</span></div>`).join('')
+    + `<div style="background:var(--surface-2)">ทุนรวมที่ใส่เข้ามาจริง <b>${B(cap)}</b></div>
+       <div style="color:var(--ok)">+ ดอกที่เก็บได้ <b>${B(t.interestPaid)}</b></div>
+       <div style="color:var(--bad)">− ค่าใช้จ่ายเดินงาน <b>${B(run)}</b></div>
+       <div style="color:var(--bad)">− ดอกจ่ายคืนทุน <b>${B(iPaid)}</b></div>
+       <div style="background:var(--accent);color:#fff">= กำไรสุทธิ ทั้งหมดเป็นของ ${esc(own.name)}
+         <b>${B(t.net)}</b></div>
+       <div style="background:var(--accent-soft);color:var(--accent)">ทุน ${esc(own.name)} หลังทบกำไร
+         <b>${B((Number(own.cap)||0)+t.net)}</b></div>`;
+  const m=iso(TODAY).slice(0,7);
+  const done=expenses.filter(e=>isIPay(e) && String(e.date||'').slice(0,7)===m);
+  const note=document.getElementById('ptPaidNote');
+  note.innerHTML = miAll
+    ? (done.length
+        ? `<span style="color:var(--ok)">เดือนนี้จ่ายดอกคืนแล้ว ${B(done.reduce((a,e)=>a+Number(e.amount||0),0))} บาท
+           (${done.length} รายการ)</span>`
+        : `<span style="color:var(--warn)">เดือนนี้ยังไม่ได้บันทึกจ่ายดอกคืนทุน ${B(miAll)} บาท</span>`)
+    : 'ยังไม่ได้ตั้งดอกจ่ายคืนทุน';
+}
+PT.forEach(pt=>{
+  const k=pt.key.toUpperCase();
+  ['Name','Cap','Mi'].forEach(f=>{
+    const el=document.getElementById('pt'+f+k); if(!el) return;
+    el.oninput=()=>{
+      if(f==='Name') pt.name=el.value.trim()||('นาย '+k);
+      else if(f==='Cap') pt.cap=Math.max(0,Math.round(Number(el.value)||0));
+      else pt.mi=Math.max(0,Math.round(Number(el.value)||0));
+      CAPITAL=capSum(); ptSaveLocal(); ptSaveDb(); renderAll();
+    };
+  });
+});
+document.getElementById('ptOwner').onchange=e=>{
+  PROFIT_TO=Number(e.target.value)||0;
+  try{ localStorage.setItem('profitTo',PROFIT_TO) }catch(x){}
+  if(dbOn){ DB.doc('settings/profit_to').set({value:PROFIT_TO})
+    .catch(err=>syncLabel('บันทึกไม่สำเร็จ · '+dbErrText(err),false)) }
+  renderShare();
+};
+document.getElementById('ptPayNow').onclick=async()=>{
+  const m=iso(TODAY).slice(0,7);
+  const due=PT.filter(pt=>Number(pt.mi)>0);
+  if(!due.length){ syncLabel('ยังไม่ได้ตั้งดอกจ่ายคืนทุน',false); return }
+  const already=expenses.filter(e=>isIPay(e) && String(e.date||'').slice(0,7)===m);
+  if(already.length && !confirm('เดือนนี้บันทึกจ่ายดอกคืนทุนไปแล้ว บันทึกซ้ำอีกครั้ง?')) return;
+  for(const pt of due){
+    await dbAdd('expenses',{date:iso(TODAY), item:IPAY+' '+pt.name, amount:Number(pt.mi),
+      source:'หลังบ้าน', created_at:new Date().toISOString()}, dbExpenses);
+  }
+  syncLabel('บันทึกจ่ายดอกคืนทุนเดือนนี้แล้ว',true); renderAll();
+};
 
 // ---------- สคีมา ----------
 const SCHEMA=[
@@ -3396,8 +3581,37 @@ function moneyRows(){
   inn.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   return {out,inn};
 }
+function checkRows(){                    // ค่าที่ต้องตรงกันทุกเครื่อง
+  const t=totals();
+  const L=(typeof LOADED!=='undefined')?LOADED:null;
+  const tbl=k=>!L?'—':(L[k]===undefined?'ยังไม่อ่าน':String(L[k]));
+  const live=contracts.filter(c=>!['closed','void','pending'].includes(state(c).st)).length;
+  return [
+    ['เวอร์ชันไฟล์', BUILD_ID],
+    ['โหมด', dbOn ? 'ต่อฐานข้อมูล' : 'เก็บในเครื่องนี้'],
+    ['อ่านล่าสุดเมื่อ', LAST_SYNC],
+    ['ตาราง สัญญา', tbl('contracts')],
+    ['ตาราง รับเงิน', tbl('collections')],
+    ['ตาราง ค่าใช้จ่าย', tbl('expenses')],
+    ['สัญญาทั้งหมด', contracts.length+' ใบ'],
+    ['ยังผ่อนอยู่', live+' ราย'],
+    ['ปล่อยกู้สะสม', B(t.disbursed)],
+    ['เก็บได้สะสม', B(t.collected)],
+    ['ค่าใช้จ่ายรวม', B(t.exp)],
+    ['ทุน '+PT[0].name, B(PT[0].cap)],
+    ['ทุน '+PT[1].name, B(PT[1].cap)],
+    ['ทุนมาจาก', CAP_SRC],
+    ['เงินสดตามระบบ', B(t.cash)],
+  ];
+}
+function renderCheck(){
+  const box=document.getElementById('ckBox'); if(!box) return;
+  box.innerHTML=checkRows().map(([k,v])=>
+    `<div>${esc(k)} <b>${esc(String(v))}</b></div>`).join('');
+}
 function renderMoney(){
   if(!document.getElementById('mEq')) return;
+  renderCheck();
   const t=totals(), {out,inn}=moneyRows();
   const outCash=out.reduce((a,r)=>a+r.amount,0);              // ยอดกู้เต็มที่ลงบัญชีเป็นเงินออก
   const inCash=inn.reduce((a,r)=>a+r.amount,0);
@@ -3484,19 +3698,12 @@ function renderMoney(){
      :'<tr><td colspan="4">ยังไม่มีค่าใช้จ่าย</td></tr>')+
     `</tbody><tfoot><tr><td colspan="3">รวม</td><td class="r"><b>${B(t.exp)}</b></td></tr></tfoot>`;
 }
-let capSaveT=null;
-document.getElementById('mCap').oninput=e=>{
-  CAPITAL=Math.max(0,Math.round(Number(e.target.value)||0));
-  try{ localStorage.setItem('capital',CAPITAL) }catch(x){}
-  renderAll();
-  if(dbOn){                           // บันทึกลงฐานข้อมูล เครื่องอื่นจะได้ตามมาด้วย
-    clearTimeout(capSaveT);
-    const v=CAPITAL;
-    capSaveT=setTimeout(async()=>{
-      try{ await DB.doc('settings/capital').set({value:v}) }
-      catch(err){ syncLabel('บันทึกเงินทุนตั้งต้นไม่ได้ · '+dbErrText(err),false) }
-    },800);
-  }
+// ช่องเงินทุนตั้งต้นเป็นยอดรวมอ่านอย่างเดียว · แก้ทุนรายคนที่หน้ากำไร & ปันผล
+document.getElementById('ckCopy').onclick=async()=>{
+  const txt='ผลตรวจระบบ '+thDate(TODAY)+'\n'
+    + checkRows().map(([k,v])=>k+': '+v).join('\n');
+  try{ await navigator.clipboard.writeText(txt); syncLabel('คัดลอกผลตรวจแล้ว · วางในแชตได้เลย',true) }
+  catch(e){ alert(txt) }
 };
 document.getElementById('mReal').oninput=e=>{
   try{ localStorage.setItem('cashReal',e.target.value) }catch(x){}
@@ -3506,10 +3713,304 @@ document.getElementById('mReal').oninput=e=>{
 function renderAll(){
   renderMoney();
   renderDash(); renderCust(); renderInbox(); fillCollectSel(); collectPreview(); renderLedger();
-  loanPreview(); renderExp(); renderRate(); renderProfit(); renderField();
+  loanPreview(); renderExp(); renderRate(); renderProfit(); renderField(); renderExtra2();
   if(csNo && !document.getElementById('cardSheet').hidden) openCard(csNo);
   if(slipNo && !document.getElementById('slipSheet').hidden) openSlip(slipNo);
 }
+// ================= ส่วนเสริม: งานวันนี้ · แดชบอร์ด · ปิดยอดเปิดใหม่ · นับเงิน · สำรองข้อมูล · เมนู =================
+const $x=id=>document.getElementById(id);
+const money=n=>B(Math.round(n)||0);
+const cls=n=>n<0?'neg':'';
+function toast(msg,ok){
+  let e=$x('xToast'); if(!e){ e=document.createElement('div'); e.id='xToast'; document.body.appendChild(e);
+    e.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;padding:10px 16px;border-radius:10px;color:#fff;max-width:92vw'; }
+  e.textContent=msg; e.style.background=ok?'#0d7a72':'#b4262a'; e.hidden=false;
+  clearTimeout(toast.t); toast.t=setTimeout(()=>e.hidden=true,3500);
+}
+const liveContracts=()=>contracts.filter(c=>!['void','pending'].includes(state(c).st));
+
+/* ---------- สร้างหน้าใหม่ ---------- */
+function addView(id,html){
+  const s=document.createElement('section'); s.id='v-'+id; s.hidden=true; s.innerHTML=html;
+  document.querySelector('#app-admin main').appendChild(s); VIEWS.push(id);
+}
+addView('today',`<div class="head"><div><h1>งานวันนี้</h1><p>เรียงจากค้างนานสุด · รับเงินและส่งสลิปได้จากแถวเลย</p></div>
+  <div class="xrow"><button class="ghost" id="tdShare">ส่งสรุปวันนี้เข้า LINE</button></div></div>
+  <div class="tiles three" id="tdTiles"></div>
+  <div class="card"><div class="scroll"><table id="tdTable"></table></div></div>`);
+addView('report',`<div class="head"><div><h1>แดชบอร์ด</h1><p>ดูย้อนหลังได้ตั้งแต่รายการแรก</p></div>
+  <div class="xrow"><div class="filters" id="rpMode"><button data-m="m" aria-pressed="true">รายเดือน</button><button data-m="y" aria-pressed="false">รายปี</button></div>
+  <select id="rpYear"></select><button class="ghost" id="rpImg">บันทึกเป็นรูป</button><button class="ghost" id="rpCsv">ดาวน์โหลดตาราง</button></div></div>
+  <h2 id="rpTitle" style="margin:0 0 10px"></h2>
+  <div class="tiles four" id="rpTiles"></div>
+  <div class="card"><header><h2>เก็บได้ เทียบกับ ปล่อยกู้</h2><span class="hint">เขียว = เก็บได้ · เทา = ปล่อยกู้ · ส้ม = กำไรสุทธิ</span></header><div class="body" id="rpChart"></div></div>
+  <div class="card"><header><h2>ตารางย้อนหลัง</h2><span class="hint">กดที่แถวเพื่อดูรายละเอียด</span></header><div class="scroll"><table id="rpTable"></table></div></div>
+  <div class="card"><header><h2 id="rpDetailH">รายละเอียด</h2></header><div class="scroll" style="max-height:420px;overflow:auto"><table id="rpDetail"></table></div></div>`);
+addView('backup',`<div class="head"><div><h1>สำรองข้อมูล</h1><p>ดาวน์โหลดเก็บไว้ในเครื่องอย่างน้อยสัปดาห์ละครั้ง</p></div></div>
+  <div class="card"><div class="body"><div class="xrow"><button class="go" id="bkAll">ดาวน์โหลดข้อมูลทั้งหมด</button>
+  <button class="ghost" id="bkPay">รายการรับเงิน (Excel/CSV)</button><button class="ghost" id="bkCon">สัญญา (Excel/CSV)</button></div>
+  <p class="note" id="bkNote"></p></div></div>
+  <div class="card"><header><h2>สมุดบันทึกการแก้ไข</h2><button class="ghost" id="bkLog">โหลด 100 รายการล่าสุด</button></header><div class="scroll"><table id="bkTable"></table></div></div>`);
+
+/* ---------- งานวันนี้ ---------- */
+function todayList(){
+  return contracts.map(c=>({c,s:state(c)})).filter(x=>['ok','watch','risk'].includes(x.s.st))
+    .map(x=>({...x,got:payments.filter(p=>p.no===x.c.no&&p.paid===iso(TODAY)).reduce((a,p)=>a+p.amount,0)}))
+    .filter(x=>x.s.collectNext>0||x.got>0)
+    .sort((a,b)=>b.s.behind-a.s.behind||b.s.collectNext-a.s.collectNext);
+}
+function renderToday(){
+  if($x('tdTable').contains(document.activeElement)) return;
+  const L=todayList(), got=payments.filter(p=>p.paid===iso(TODAY)).reduce((a,p)=>a+p.amount,0);
+  const left=L.reduce((a,x)=>a+x.s.collectNext,0), late=L.filter(x=>x.s.behind>BLOCK).length;
+  $x('tdTiles').innerHTML=`<div class="tile hero"><div class="k">ลงรับวันนี้</div><div class="v">${money(got)}</div><div class="s">${thDate(TODAY)}</div></div>
+    <div class="tile"><div class="k">ยังต้องเก็บ</div><div class="v">${money(left)}</div><div class="s">${L.filter(x=>x.s.collectNext>0).length} ราย</div></div>
+    <div class="tile"><div class="k">ค้างเกิน 7 วัน</div><div class="v">${late}</div><div class="s">ราย</div></div>`;
+  $x('tdTable').innerHTML=`<thead><tr><th>ลูกค้า</th><th class="r">ค้าง (วัน)</th><th class="r">ต้องเก็บ</th><th class="r">รับแล้ววันนี้</th><th>รับเงิน</th><th></th></tr></thead><tbody>`+
+    (L.map(({c,s,got})=>`<tr><td>${esc(c.name)}<br><span class="hint mono">${c.no} · ${esc(c.phone||'')}</span></td>
+     <td class="r">${s.behind||'—'}</td><td class="r">${s.collectNext?money(s.collectNext):'—'}</td><td class="r">${got?money(got):'—'}</td>
+     <td><span class="xrow" style="flex-wrap:nowrap"><input type="number" class="xamt" min="0" data-amt="${c.no}" value="${s.collectNext||''}"><button class="ghost" data-pay="${c.no}">รับ</button></span></td>
+     <td><button class="ghost" data-slip="${c.no}">สลิป</button></td></tr>`).join('')||'<tr><td colspan="6">วันนี้ไม่มียอดที่ต้องเก็บ</td></tr>')+'</tbody>';
+  $x('tdTable').querySelectorAll('[data-slip]').forEach(b=>b.onclick=()=>openSlip(b.dataset.slip));
+  $x('tdTable').querySelectorAll('[data-pay]').forEach(b=>b.onclick=async()=>{
+    const c=contracts.find(x=>x.no===b.dataset.pay), s=state(c);
+    const amt=Math.round(Number($x('tdTable').querySelector(`[data-amt="${c.no}"]`).value)||0);
+    if(amt<=0||amt>Math.round(s.remain)){ toast('ยอดต้องมากกว่า 0 และไม่เกินคงเหลือ '+money(s.remain),false); return }
+    if(!confirm(`บันทึกรับ ${money(amt)} บาท จาก ${c.name} ?`)) return;
+    b.disabled=true;
+    const r=await dbAdd('collections',{contract_no:c.no,customer:c.name,amount:amt,installments:Number((amt/c.daily).toFixed(2)),
+      paid_at:iso(TODAY),round_date:iso(TODAY),collector:collector(),note:'รับจากหน้างานวันนี้',status:'approved',created_at:new Date().toISOString()},inbox);
+    b.blur();
+    if(r===true) toast('บันทึกแล้ว',true); else { toast('บันทึกไม่สำเร็จ ('+r+')',false); b.disabled=false }
+  });
+}
+$x('tdShare').onclick=()=>{
+  const day=iso(TODAY), got=payments.filter(p=>p.paid===day).reduce((a,p)=>a+p.amount,0);
+  const late=todayList().filter(x=>x.s.behind>BLOCK);
+  const txt=`สรุป ${thDate(TODAY)}\nเก็บได้ ${money(got)} บาท\nเงินสดตามระบบ ${money(totals().cash)} บาท\nค้างเกิน 7 วัน ${late.length} ราย`+
+    late.map(x=>`\n• ${x.c.name} ${x.s.behind} วัน ${money(x.s.collectNext)}`).join('');
+  window.open('https://line.me/R/share?text='+encodeURIComponent(txt),'_blank');
+};
+
+/* ---------- แดชบอร์ดย้อนหลัง ---------- */
+let rpMode='m', rpYear=null, rpPick=null;
+const keyLabel=k=>k.length===4?'ปี '+(Number(k)+543):THM[Number(k.slice(5))-1]+' '+(Number(k.slice(0,4))+543);
+function allDates(){
+  return payments.map(p=>p.date).concat(liveContracts().map(c=>c.start),expenses.map(e=>e.date))
+    .map(String).filter(x=>/^\d{4}-\d{2}-\d{2}/.test(x)&&x<=iso(TODAY)).sort();
+}
+/* สรุปช่วงเวลา: k = 'YYYY' หรือ 'YYYY-MM' · ตัวเลข "สิ้นงวด" คือยอดสะสมถึงวันสุดท้ายของช่วง */
+function period(k){
+  const inP=s=>String(s).startsWith(k), upto=s=>String(s).slice(0,k.length)<=k;
+  const C=liveContracts(), by={}; C.forEach(c=>by[c.no]=c);
+  const P=payments.filter(p=>by[p.no]);
+  const sumI=list=>list.reduce((a,p)=>{const c=by[p.no];return a+p.amount*(1-c.amount/c.total)},0);
+  const sum=(l,f)=>l.reduce((a,x)=>a+(Number(f(x))||0),0);
+  const pIn=P.filter(p=>inP(p.date)), cIn=C.filter(c=>inP(c.start)), eIn=expenses.filter(e=>inP(e.date));
+  const col=sum(pIn,p=>p.amount), interest=sumI(pIn), loan=sum(cIn,c=>c.amount);
+  const div=sum(eIn.filter(isIPay),e=>e.amount), run=sum(eIn,e=>e.amount)-div;
+  const pT=P.filter(p=>upto(p.date)), cT=C.filter(c=>upto(c.start)), eT=expenses.filter(e=>upto(e.date));
+  const colT=sum(pT,p=>p.amount), intT=sumI(pT), loanT=sum(cT,c=>c.amount), expT=sum(eT,e=>e.amount);
+  const cash=CAPITAL-loanT+colT-expT, outst=loanT-(colT-intT), own=PT[PROFIT_TO]||PT[0];
+  return {k,loan,n:cIn.length,col,principal:col-interest,interest,run,div,net:interest-run-div,
+    cash,outst,assets:cash+outst,own:(Number(own.cap)||0)+intT-expT,pIn,cIn,eIn};
+}
+function periodKeys(){
+  const ds=allDates(); if(!ds.length) return [];
+  const first=ds[0], last=iso(TODAY), out=[];
+  if(rpMode==='y'){ for(let y=+first.slice(0,4);y<=+last.slice(0,4);y++) out.push(String(y)); return out }
+  let y=+first.slice(0,4), m=+first.slice(5,7);
+  while(`${y}-${String(m).padStart(2,'0')}`<=last.slice(0,7)){ const k=`${y}-${String(m).padStart(2,'0')}`;
+    if(k.startsWith(String(rpYear))) out.push(k); if(++m>12){m=1;y++} }
+  return out;
+}
+const COLS=[['loan','ปล่อยกู้'],['n','สัญญาใหม่'],['col','เก็บได้'],['principal','เงินต้นคืน'],['interest','ดอกที่ได้'],
+  ['run','ค่าใช้จ่าย'],['div','เงินปันผล'],['net','กำไรสุทธิ'],['cash','เงินสดสิ้นงวด'],['outst','เงินต้นค้างสิ้นงวด'],['own','ทุนเจ้าของกำไร']];
+function renderReport(){
+  const years=[...new Set(allDates().map(x=>x.slice(0,4)).concat(iso(TODAY).slice(0,4)))].sort();
+  if(!rpYear||!years.includes(rpYear)) rpYear=iso(TODAY).slice(0,4);
+  $x('rpYear').innerHTML=years.map(y=>`<option value="${y}" ${y===rpYear?'selected':''}>ปี ${+y+543}</option>`).join('');
+  $x('rpYear').hidden=rpMode==='y';
+  const rows=periodKeys().map(period);
+  if(!rows.length){ $x('rpTable').innerHTML='<tbody><tr><td>ยังไม่มีข้อมูล</td></tr></tbody>'; return }
+  let i=rows.findIndex(r=>r.k===rpPick); if(i<0){ const now=iso(TODAY).slice(0,rpMode==='y'?4:7); i=rows.findIndex(r=>r.k===now); if(i<0) i=rows.length-1 }
+  const r=rows[i]; rpPick=r.k;
+  const prevKey=rpMode==='y'?String(+r.k-1):iso(new Date(+r.k.slice(0,4),+r.k.slice(5)-2,1)).slice(0,7);
+  const pv=period(prevKey);
+  const vs=(a,b)=>{const d_=Math.round(a-b);return d_===0?'เท่าช่วงก่อน':(d_>0?'▲ ':'▼ ')+money(Math.abs(d_))+' จากช่วงก่อน'};
+  const own=PT[PROFIT_TO]||PT[0];
+  $x('rpTitle').textContent=keyLabel(r.k);
+  const tile=(k,v,s,h)=>`<div class="tile ${h?'hero':''}"><div class="k">${k}</div><div class="v">${money(v)}</div><div class="s">${s}</div></div>`;
+  $x('rpTiles').innerHTML=tile('กำไรสุทธิ',r.net,vs(r.net,pv.net),1)+tile('เก็บได้',r.col,vs(r.col,pv.col))+
+    tile('ปล่อยกู้',r.loan,r.n+' สัญญา')+tile('ดอกที่ได้',r.interest,vs(r.interest,pv.interest))+
+    tile('ค่าใช้จ่าย + ปันผล',r.run+r.div,'ปันผล '+money(r.div))+tile('เงินสดสิ้นงวด',r.cash,'ตามระบบ')+
+    tile('เงินต้นค้างสิ้นงวด',r.outst,'สินทรัพย์รวม '+money(r.assets))+tile('ทุน '+esc(own.name),r.own,'รวมกำไรสะสมแล้ว');
+  const max=Math.max(1,...rows.map(x=>Math.max(x.col,x.loan,Math.abs(x.net)))), W=Math.max(360,rows.length*64), H=200, base=165;
+  $x('rpChart').innerHTML=`<div class="scroll"><svg class="xbars" viewBox="0 0 ${W} ${H}" style="max-width:${W*1.6}px;min-width:${Math.min(W,520)}px">`+
+    rows.map((x,j)=>{const x0=j*(W/rows.length)+10, bar=(v,dx,f)=>{const h=Math.abs(v)/max*140;return `<rect x="${x0+dx}" y="${base-h}" width="13" height="${h}" fill="${f}" rx="2"><title>${money(v)}</title></rect>`};
+      return bar(x.col,0,'var(--accent)')+bar(x.loan,15,'var(--line)')+bar(x.net,30,x.net<0?'var(--bad)':'var(--warn)')+
+        `<text x="${x0+21}" y="${base+18}" text-anchor="middle">${rpMode==='y'?+x.k+543:THM[+x.k.slice(5)-1]}</text>`}).join('')+'</svg></div>';
+  const tot=k=>rows.reduce((a,x)=>a+x[k],0), flow=['loan','n','col','principal','interest','run','div','net'];
+  $x('rpTable').innerHTML=`<thead><tr><th>ช่วง</th>${COLS.map(c=>`<th class="r">${c[1]}</th>`).join('')}</tr></thead><tbody>`+
+    rows.map(x=>`<tr class="pick ${x.k===rpPick?'sel':''}" data-k="${x.k}"><td style="white-space:nowrap">${keyLabel(x.k)}</td>${COLS.map(c=>`<td class="r ${cls(x[c[0]])}">${money(x[c[0]])}</td>`).join('')}</tr>`).join('')+
+    `</tbody><tfoot><tr><th>รวม</th>${COLS.map(c=>`<th class="r">${flow.includes(c[0])?money(tot(c[0])):money(rows[rows.length-1][c[0]])}</th>`).join('')}</tr></tfoot>`;
+  $x('rpTable').querySelectorAll('tr.pick').forEach(t=>t.onclick=()=>{rpPick=t.dataset.k;renderReport()});
+  $x('rpDetailH').textContent='รายละเอียด '+keyLabel(r.k);
+  const who=no=>(contracts.find(c=>c.no===no)||{}).name||'';
+  const ev=r.cIn.map(c=>[c.start,'ปล่อยกู้',c.no+' '+c.name,-c.amount])
+    .concat(r.pIn.map(p=>[p.date,'รับเงิน',p.no+' '+who(p.no),p.amount]),r.eIn.map(e=>[e.date,isIPay(e)?'ปันผล':'ค่าใช้จ่าย',e.item,-e.amount]))
+    .sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+  $x('rpDetail').innerHTML='<thead><tr><th>วันที่</th><th>ประเภท</th><th>รายการ</th><th class="r">เงิน</th></tr></thead><tbody>'+
+    (rpMode==='y'?'<tr><td colspan="4">เลือก "รายเดือน" เพื่อดูทีละรายการ</td></tr>':ev.map(e=>`<tr><td>${thDate(e[0])}</td><td>${e[1]}</td><td>${esc(e[2])}</td><td class="r ${cls(e[3])}">${money(e[3])}</td></tr>`).join(''))+'</tbody>';
+  renderReport.cur=r; renderReport.rows=rows;
+}
+$x('rpYear').onchange=e=>{rpYear=e.target.value;rpPick=null;renderReport()};
+$x('rpMode').querySelectorAll('button').forEach(b=>b.onclick=()=>{rpMode=b.dataset.m;rpPick=null;
+  $x('rpMode').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderReport()});
+function csv(name,rows){
+  const q=v=>{let s=String(v??''); if(/^[=+@]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'};
+  saveBlob(name,new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+}
+$x('rpCsv').onclick=()=>csv('report-'+(rpMode==='y'?'yearly':rpYear)+'.csv',[['ช่วง'].concat(COLS.map(c=>c[1]))]
+  .concat((renderReport.rows||[]).map(x=>[keyLabel(x.k)].concat(COLS.map(c=>Math.round(x[c[0]]))))));
+$x('rpImg').onclick=()=>{
+  const r=renderReport.cur; if(!r) return;
+  const cv=document.createElement('canvas'); cv.width=900; cv.height=170+COLS.length*62; const g=cv.getContext('2d');
+  g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height); g.fillStyle='#0d7a72'; g.fillRect(0,0,900,110);
+  g.fillStyle='#fff'; g.font='700 40px sans-serif'; g.fillText('สรุป '+keyLabel(r.k),40,70);
+  COLS.forEach((c,i)=>{const y=165+i*62; g.fillStyle='#5c6b70'; g.font='28px sans-serif'; g.textAlign='left'; g.fillText(c[1],40,y);
+    g.fillStyle=r[c[0]]<0?'#b4262a':'#121a1c'; g.font='700 32px sans-serif'; g.textAlign='right'; g.fillText(money(r[c[0]]),860,y);
+    g.fillStyle='#d9e2e4'; g.fillRect(40,y+18,820,1)});
+  cv.toBlob(b=>saveBlob('summary-'+r.k+'.png',b));
+};
+
+/* ---------- ปิดยอดแล้วเปิดใหม่ ---------- */
+let renew=null;
+(()=>{ const b=document.createElement('button'); b.className='ghost'; b.id='cdRenew'; b.textContent='ปิดยอดแล้วเปิดใหม่';
+  $x('cdSlip').before(b);
+  const n=document.createElement('div'); n.id='rnBox'; n.className='card'; n.hidden=true; $x('v-loan').querySelector('.head').after(n);
+})();
+function showView(v){
+  VIEWS.forEach(x=>{const e=$x('v-'+x); if(e) e.hidden=x!==v});
+  const g=GROUPS.find(g=>g[2].some(s=>s[0]===v))||GROUPS[0];
+  document.querySelectorAll('.nav button[data-g]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.g===g[0])));
+  const sn=$x('subnav'), subs=g[2].filter(s=>s[0]!=='users'||(typeof APP_ROLE!=='undefined'&&APP_ROLE==='owner'));
+  sn.hidden=subs.length<2;
+  sn.innerHTML=subs.map(s=>`<button data-v="${s[0]}" aria-current="${s[0]===v}">${s[1]}</button>`).join('');
+  sn.querySelectorAll('button').forEach(b=>b.onclick=()=>showView(b.dataset.v));
+  if(v==='report') renderReport();
+  if(v==='users'&&typeof renderUsers==='function') renderUsers();
+  window.scrollTo({top:0});
+}
+$x('cdRenew').onclick=()=>{
+  const c=contracts.find(x=>x.no===selected); if(!c) return; const s=state(c);
+  if(s.st==='void'){ toast('สัญญานี้ยกเลิกแล้ว',false); return }
+  renew={no:c.no,name:c.name};
+  $x('nName').value=c.name; $x('nPhone').value=c.phone==='—'?'':(c.phone||''); $x('nCust').value=c.id; custTouched.n=true;
+  $x('nStart').value=iso(TODAY);
+  const sel=$x('nAmt'); if([...sel.options].some(o=>+o.value===c.amount)) sel.value=String(c.amount); else { sel.value='custom'; $x('nAmtCustom').value=c.amount }
+  upfrontTouched.n=false; loanPreview();
+  const box=$x('rnBox'), rem=Math.max(0,Math.round(s.remain)); box.hidden=false;
+  box.innerHTML=`<div class="body"><b>เปิดใหม่จากสัญญา ${c.no} · ${esc(c.name)}</b>
+    <div class="form" style="margin-top:8px"><label>ยอดปิดสัญญาเดิม (หักจากเงินที่จ่ายใหม่)<input type="number" id="rnAmt" min="0" max="${rem}" value="${rem}"></label></div>
+    <p class="note" id="rnNet"></p><button class="ghost" id="rnCancel">ยกเลิกการปิดยอด</button></div>`;
+  $x('rnCancel').onclick=()=>{renew=null;box.hidden=true};
+  $x('rnAmt').oninput=rnNet; showView('loan'); rnNet();
+};
+function rnNet(){
+  if(!renew) return; const v=nVals(); const up=Number($x('nUpfAmt').value)||0, old=Number($x('rnAmt').value)||0;
+  $x('rnNet').innerHTML=`จ่ายเงินสดให้ลูกค้าจริง <b>${money(v.amt-up-old)}</b> บาท = ยอดกู้ ${money(v.amt)} − หักงวดแรก ${money(up)} − ปิดยอดเดิม ${money(old)}`;
+}
+['nAmt','nPlan','nAmtCustom','nUpfAmt','nDays','nInt'].forEach(id=>$x(id).addEventListener('input',()=>setTimeout(rnNet)));
+const saveNew=$x('nSave').onclick;
+$x('nSave').onclick=async()=>{
+  const r=renew, btn=$x('nSave'); let old=0, o=null;
+  if(r){ o=contracts.find(x=>x.no===r.no); old=Math.round(Number($x('rnAmt').value)||0);
+    if($x('nName').value.trim()!==r.name){ toast('ชื่อไม่ตรงกับสัญญาเดิม กดยกเลิกการปิดยอดก่อน',false); return }
+    if(old<0||old>Math.round(state(o).remain)){ toast('ยอดปิดเกินยอดคงเหลือ',false); return }
+    if(!confirm(`เปิดสัญญาใหม่ และลงรับปิดยอด ${o.no} จำนวน ${money(old)} บาท ?`)) return; }
+  const before=new Set(contracts.map(c=>c.no));
+  btn.disabled=true;
+  try{
+    await saveNew();
+    const made=!$x('nName').value;                       // ฟอร์มถูกล้าง = เปิดสัญญาสำเร็จ
+    if(r&&made){
+      if(old>0){ const res=await dbAdd('collections',{contract_no:o.no,customer:o.name,amount:old,installments:Number((old/o.daily).toFixed(2)),
+          paid_at:iso(TODAY),round_date:iso(TODAY),collector:'ปิดยอดเปิดใหม่',note:'หักจากสัญญาใหม่',status:'approved',created_at:new Date().toISOString()},inbox);
+        if(res!==true) alert('สัญญาใหม่เปิดแล้ว แต่บันทึกปิดยอดสัญญาเดิมไม่สำเร็จ · กรุณาลงรับ '+money(old)+' บาท ที่สัญญา '+o.no+' เอง'); }
+      renew=null; $x('rnBox').hidden=true;
+    }
+  } finally{ btn.disabled=false }
+};
+
+/* ---------- นับเงินสดปลายวัน ---------- */
+let counts=[];
+(()=>{ const k=document.createElement('div'); k.className='card';
+  k.innerHTML=`<header><h2>นับเงินสดปลายวัน</h2><span class="hint">เก็บประวัติไว้ดูว่าเงินเริ่มไม่ตรงวันไหน</span></header>
+   <div class="body"><div class="form"><label>เงินสดที่นับได้วันนี้<input type="number" id="ccReal" min="0"></label><label>หมายเหตุ<input id="ccNote"></label></div>
+   <button class="go" id="ccSave" style="margin-top:8px">บันทึกการนับ</button></div><div class="scroll"><table id="ccTable"></table></div>`;
+  $x('moneyTiles').after(k);
+})();
+function renderCounts(){
+  $x('ccTable').innerHTML='<thead><tr><th>วันที่</th><th class="r">ตามระบบ</th><th class="r">นับได้</th><th class="r">ต่าง</th><th>หมายเหตุ</th></tr></thead><tbody>'+
+    (counts.slice().sort((a,b)=>String(b.id).localeCompare(String(a.id))).map(x=>{const df=x.actual-x.system;
+      return `<tr><td>${thDate(x.id)}</td><td class="r">${money(x.system)}</td><td class="r">${money(x.actual)}</td><td class="r ${cls(df)}">${df>0?'+':''}${money(df)}</td><td>${esc(x.note||'')}</td></tr>`}).join('')
+      ||'<tr><td colspan="5">ยังไม่มีประวัติ</td></tr>')+'</tbody>';
+}
+$x('ccSave').onclick=async()=>{
+  const v=$x('ccReal').value; if(v===''){ toast('ใส่ยอดที่นับได้ก่อน',false); return }
+  const rec={system:Math.round(totals().cash),actual:Math.round(Number(v)),note:$x('ccNote').value.trim()}, id=iso(TODAY);
+  if(!dbOn){ toast('ต้องต่อฐานข้อมูลก่อน',false); return }
+  try{ await DB.doc('cash_counts/'+id).set(rec); counts=counts.filter(x=>x.id!==id).concat({id,...rec}); renderCounts(); toast('บันทึกแล้ว',true) }
+  catch(e){ toast('บันทึกไม่สำเร็จ · ตรวจว่ารันไฟล์ SQL แล้ว',false) }
+};
+function startCounts(){
+  if(startCounts.on||!dbOn) return; startCounts.on=true;
+  DB.collection('cash_counts').onSnapshot(s=>{counts=s.docs.map(x=>({id:x.id,...x.data()}));renderCounts()},()=>{});
+}
+
+/* ---------- สำรองข้อมูล ---------- */
+const TABLES=['contracts','collections','expenses','applications','visits','handovers','settings','cash_counts','audit_log','profiles'];
+async function readAll(t){ return (typeof fetchAll==='function') ? fetchAll(t) : {data:[],error:{message:'ไม่ได้ต่อฐานข้อมูล'}} }
+$x('bkAll').onclick=async()=>{
+  const out={made_at:new Date().toISOString(),tables:{}}, bad=[];
+  $x('bkNote').textContent='กำลังอ่านข้อมูล…';
+  for(const t of TABLES){ const {data,error}=await readAll(t); if(error) bad.push(t); else out.tables[t]=data }
+  if(!out.tables.contracts||!out.tables.collections){ $x('bkNote').textContent='สำรองไม่สำเร็จ อ่านตารางหลักไม่ได้'; return }
+  await saveBlob('loan-backup-'+iso(TODAY)+'.json',new Blob([JSON.stringify(out,null,1)],{type:'application/json'}));
+  $x('bkNote').textContent='สำรองแล้ว: '+Object.entries(out.tables).map(([k,v])=>k+' '+v.length).join(' · ')+(bad.length?' · อ่านไม่ได้: '+bad.join(', '):'');
+};
+$x('bkPay').onclick=()=>csv('payments-'+iso(TODAY)+'.csv',[['วันที่','เลขสัญญา','ลูกค้า','จำนวนเงิน']].concat(
+  payments.map(p=>[p.date,p.no,(contracts.find(c=>c.no===p.no)||{}).name||'',p.amount])));
+$x('bkCon').onclick=()=>csv('contracts-'+iso(TODAY)+'.csv',[['เลขที่','รหัส','ชื่อ','เบอร์','ยอดกู้','ดอก','รวม','วันเริ่ม','เก็บแล้ว','คงเหลือ','สถานะ']].concat(
+  contracts.map(c=>{const s=state(c);return [c.no,c.id,c.name,c.phone,c.amount,c.interest,c.total,c.start,Math.round(s.paid),Math.round(s.remain),ST[s.st][0]]})));
+$x('bkLog').onclick=async()=>{
+  if(typeof SB==='undefined'||!SB) return;
+  const {data,error}=await SB.from('audit_log').select('at,username,tbl,action,row_key').order('at',{ascending:false}).limit(100);
+  $x('bkTable').innerHTML=error?'<tbody><tr><td>ยังอ่านไม่ได้ · รันไฟล์ SQL ก่อน</td></tr></tbody>':
+    '<thead><tr><th>เวลา</th><th>ใคร</th><th>ตาราง</th><th>ทำอะไร</th><th>รายการ</th></tr></thead><tbody>'+
+    data.map(r=>`<tr><td>${new Date(r.at).toLocaleString('th-TH')}</td><td>${esc(r.username||'SQL')}</td><td>${esc(r.tbl)}</td><td>${{INSERT:'เพิ่ม',UPDATE:'แก้',DELETE:'ลบ'}[r.action]||r.action}</td><td>${esc(r.row_key||'')}</td></tr>`).join('')+'</tbody>';
+};
+
+/* ---------- เมนู 6 หมวด ---------- */
+const GROUPS=[['today','งานวันนี้',[['today','ต้องเก็บ'],['collect','ลงรับเงิน']]],
+  ['report','แดชบอร์ด',[['report','ย้อนหลัง'],['dash','ภาพรวมวันนี้']]],
+  ['cust','ลูกค้า',[['cust','ลูกค้า & สัญญา'],['loan','เปิดสัญญาใหม่']]],
+  ['inbox','รออนุมัติ',[['inbox','จากหน้าบ้าน']]],
+  ['fin','การเงิน',[['profit','ทุน & กำไร'],['expense','ค่าใช้จ่าย'],['money','กระทบยอด & นับเงิน']]],
+  ['set','ตั้งค่า',[['backup','สำรองข้อมูล'],['users','ผู้ใช้งาน'],['rate','เรทผ่อน']]]];
+(()=>{
+  const nav=document.querySelector('#app-admin .nav'), foot=nav.querySelector('.navfoot');
+  const badge={inbox:$x('navPend'),cust:$x('navApp'),set:$x('navUser')};
+  nav.querySelectorAll('button[data-view]').forEach(b=>b.hidden=true);
+  GROUPS.forEach(g=>{const b=document.createElement('button'); b.dataset.g=g[0]; b.innerHTML='<i class="dot"></i>'+g[1];
+    if(badge[g[0]]) b.appendChild(badge[g[0]]); b.onclick=()=>showView(g[2][0][0]); nav.insertBefore(b,foot)});
+  const sn=document.createElement('div'); sn.id='subnav'; sn.className='subnav'; document.querySelector('#app-admin main').prepend(sn);
+  const mt=$x('monthTable').closest('.card'); mt.hidden=true;                 // แทนด้วยแดชบอร์ด
+  showView('today');
+})();
+function renderExtra2(){ renderToday(); if(!$x('v-report').hidden) renderReport(); renderCounts(); startCounts() }
+
 ['cDate','eDate','nStart'].forEach(id=>document.getElementById(id).value=iso(TODAY));
 document.getElementById('fDate').value=lastRoundDate();
 try{ const n=localStorage.getItem('collector'); if(n) document.getElementById('fName').value=n; }catch(e){}
