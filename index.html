@@ -84,7 +84,15 @@ async function fetchAll(table){
     if(!data || !data.length || (count != null && out.length >= count)) return {data:out, error:null};
   }
 }
+function cleanData(v){
+  if(typeof v === 'string') return v.replace(/[<>"`]/g, '');
+  if(Array.isArray(v)) return v.map(cleanData);
+  if(v && typeof v === 'object'){ const o = {}; for(const k in v) o[k] = cleanData(v[k]); return o }
+  return v;
+}
+const RECENT = new Map();                 // กันกดซ้ำ: รายการเดียวกันเป๊ะภายใน 8 วินาที บันทึกครั้งเดียว
 function sbSnap(table, cb){
+  let last = null;
   const key = PK[table] || 'id';
   let timer = null, fails = 0, stop = false, busy = false;
   const plan = () => {                      // ยิ่งพลาด ยิ่งถี่น้อยลง สูงสุด 16 นาที
@@ -113,7 +121,10 @@ function sbSnap(table, cb){
     }
     fails = 0;
     LOADED[table] = (data||[]).length;
-    cb({docs:(data||[]).map(row=>({id:row[key], data:()=>row}))});
+    const rows = cleanData(data || []), sig = JSON.stringify(rows);
+    if(sig === last){ plan(); return }        // ไม่มีอะไรเปลี่ยน ไม่ต้องวาดหน้าใหม่
+    last = sig;
+    cb({docs:rows.map(row=>({id:row[key], data:()=>row}))});
     if(typeof renderMoney==='function') renderMoney();
     plan();
   };
@@ -130,9 +141,15 @@ const SBDB = {
   collection(table){
     return {
       onSnapshot(next){ return sbSnap(table, next) },
-      async add(rec){
-        const {error} = await SB.from(table).insert(rec);
-        if(error) throw {code:error.code||'error', message:error.message};
+      add(rec){
+        const sig = table + JSON.stringify({...rec, created_at:0, at:0, decided_at:0});
+        if(RECENT.has(sig)) return RECENT.get(sig);
+        const run = (async () => {
+          const {error} = await SB.from(table).insert(rec);
+          if(error){ RECENT.delete(sig); throw {code:error.code||'error', message:error.message} }
+          setTimeout(() => RECENT.delete(sig), 8000);
+        })();
+        RECENT.set(sig, run); return run;
       }
     };
   },
@@ -1309,7 +1326,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='b1a1b46e';
+const BUILD='fd3a3179';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -1606,20 +1623,37 @@ function dbErrText(e){
   if(/Failed to fetch|NetworkError/i.test(m)) return 'ต่อฐานข้อมูลไม่ได้ · เช็กอินเทอร์เน็ตแล้วลองใหม่';
   return m.slice(0,160);
 }
+async function freshContracts(){          // ดึงรายการล่าสุดก่อนออกเลข
+  if(typeof fetchAll!=='function') return true;
+  const {data,error}=await fetchAll('contracts');
+  if(error){ lastDbError='อ่านรายการสัญญาล่าสุดไม่ได้ · ลองอีกครั้ง'; return false }
+  dbContracts=data.filter(r=>r&&r.no); rebuildContracts(); return true;
+}
 async function createContract(o){
-  const r=rateFor(Number(o.amount),o.plan,o.days,o.interest), no=nextContractNo();
+  if(dbOn && !(await freshContracts())) return null;
+  const r=rateFor(Number(o.amount),o.plan,o.days,o.interest); let no=nextContractNo();
   const mode=o.upfront_mode||UPFRONT_DEFAULT, up=upfrontOf(mode,r.daily,r.days,o.start,o.upfront_amt);
   const c={id:o.cust_id||custIdFor(o),name:o.name,phone:o.phone||'—',no,plan:r.plan,amount:Number(o.amount),
     daily:r.daily,days:r.days,interest:r.interest,total:Number(o.amount)+r.interest,
     start:o.start,end:iso(addDays(d(o.start),r.days-1)),note:o.note||'',photos:o.photos||{},
     upfront_mode:mode, upfront:up};
-  if(dbOn){ try{ await DB.doc('contracts/'+no).set(c) }catch(e){ lastDbError=dbErrText(e); return null } }
+  if(dbOn){
+    for(let i=0;;i++){
+      try{ await DB.collection('contracts').add(c); break }
+      catch(e){
+        if(e.code!=='23505' || i>=4 || !(await freshContracts())){ lastDbError=dbErrText(e); return null }
+        no=c.no=nextContractNo();                       // มีคนใช้เลขนี้ไปแล้ว ขยับเลขแล้วลองใหม่
+      }
+    }
+    dbContracts=dbContracts.filter(x=>x.no!==c.no).concat(c); rebuildContracts();
+  }
   else { dbContracts.push(c); rebuildContracts(); rebuildPayments(); renderAll() }
   if(up>0){
-    await dbAdd('collections',{contract_no:no,customer:c.name,amount:up,
+    const upRes=await dbAdd('collections',{contract_no:no,customer:c.name,amount:up,
       installments:Number((up/r.daily).toFixed(2)),paid_at:o.start,round_date:o.start,
       collector:'หักตอนปล่อยเงิน',note:'หักงวดแรกวันเปิดสัญญา',status:'approved',
       created_at:new Date().toISOString()}, inbox);
+    if(upRes!==true) alert('เปิดสัญญา '+no+' แล้ว แต่บันทึกงวดแรก '+B(up)+' บาท ไม่สำเร็จ · กรุณาลงรับที่สัญญานี้เอง');
   }
   return c;
 }
@@ -1956,8 +1990,8 @@ function cdEditHTML(c){
     <label>รหัสลูกค้า<input id="ceId" value="${esc(c.id)}" class="mono"></label>
     <label>ยอดกู้ (บาท)<input type="number" id="ceAmt" step="1000" min="0" value="${c.amount}"></label>
     <label>จำนวนวัน<input type="number" id="ceDays" min="1" value="${c.days}"></label>
-    <label>ดอกเบี้ย (%)<input type="number" id="ceInt" step="1" min="0"
-      value="${Math.round(c.interest/c.amount*100)}"></label>
+    <label>ดอกเบี้ยรวม (บาท)<input type="number" id="ceInt" step="1" min="0"
+      value="${Math.round(c.interest)}"></label>
     <label>วันเริ่มสัญญา<input type="date" id="ceStart" value="${esc(c.start)}"></label>
     <label>หักตอนปล่อยเงิน (บาท)<input type="number" id="ceUpfAmt" step="50" min="0"
       value="${Number(c.upfront)||0}"></label>
@@ -1987,9 +2021,9 @@ function cePreview(){
   const c=contracts.find(x=>x.no===selected); if(!c) return;
   const amt=Math.max(0,Number(document.getElementById('ceAmt').value)||0);
   const days=Math.max(1,Number(document.getElementById('ceDays').value)||1);
-  const pct=Math.max(0,Number(document.getElementById('ceInt').value)||0);
+  const intB=Math.max(0,Math.round(Number(document.getElementById('ceInt').value)||0));
   const start=document.getElementById('ceStart').value||c.start;
-  const interest=Math.ceil(amt*pct/100), total=amt+interest, daily=total/days;
+  const interest=intB, total=amt+interest, daily=total/days;
   const mode='custom';
   const up=upfrontOf(mode,daily,days,start,document.getElementById('ceUpfAmt').value);
   const end=iso(addDays(d(start),days-1));
@@ -2014,7 +2048,7 @@ function cePreview(){
   if(paid>total) msg.push(`<span style="color:var(--bad)">เก็บมาแล้ว ${B(paid)} เกินยอดใหม่ ${B(total)}</span>`);
   if(up) msg.push(upfrontNote(up,daily,days,start));
   W.innerHTML=msg.join(' · ');
-  return {amt,days,pct,start,interest,total,daily,mode,up,end};
+  return {amt,days,start,interest,total,daily,mode,up,end};
 }
 function openCdEdit(){
   const c=contracts.find(x=>x.no===selected); if(!c) return;
@@ -2067,6 +2101,21 @@ function openCdEdit(){
       Object.assign(c,patch);
       const base=BASE.find(x=>String(x.no)===String(c.no)); if(base) Object.assign(base,patch);
       rebuildContracts(); renderAll();
+    }
+    // รายการหักงวดแรกต้องตรงกับสัญญา
+    const oldUp=Number(c.upfront)||0, oldStart=c.start;
+    if(v.up!==oldUp || v.start!==oldStart){
+      const row=inbox.find(r=>r.contract_no===c.no && r.status!=='rejected' &&
+        (r.collector==='หักตอนปล่อยเงิน' || (r.paid_at===oldStart && Math.abs(Number(r.amount)-oldUp)<0.5)));
+      let good=true;
+      if(row) good=await dbPatch('collections',row.id, v.up>0
+          ? {amount:v.up, installments:Number((v.up/v.daily).toFixed(2)), paid_at:v.start, round_date:v.start}
+          : {status:'rejected'}, inbox);
+      else if(v.up>0 && oldUp===0) good=(await dbAdd('collections',{contract_no:c.no,customer:name,amount:v.up,
+          installments:Number((v.up/v.daily).toFixed(2)),paid_at:v.start,round_date:v.start,
+          collector:'หักตอนปล่อยเงิน',note:'หักงวดแรกวันเปิดสัญญา',status:'approved',created_at:new Date().toISOString()},inbox))===true;
+      else good=false;
+      if(!good) alert('แก้สัญญาแล้ว แต่รายการหักงวดแรกยังไม่ได้แก้ · ตรวจที่ รออนุมัติ → อนุมัติแล้ว');
     }
     // ชื่อในรายการรับเงินของสัญญานี้ ให้ตามชื่อใหม่ด้วย
     const mine=inbox.filter(r=>r.contract_no===c.no && r.customer!==name);
@@ -2159,7 +2208,7 @@ document.getElementById('cSave').onclick=async()=>{
   if(!c||amt<=0){t.hidden=false;t.style.color='var(--bad)';t.textContent='ใส่ยอดเงินที่เก็บได้ก่อน';return}
   if(date>iso(TODAY)){t.hidden=false;t.style.color='var(--bad)';t.textContent='เลือกวันที่ในอนาคตไม่ได้';return}
   const use=Math.min(amt,state(c).remain);
-  const round=iso(satFrom(d(date)));
+  const round=date;
   const res=await dbAdd('collections',{contract_no:c.no,customer:c.name,amount:use,
     installments:Number((use/c.daily).toFixed(2)),
     paid_at:date, round_date:round, collector:'เจ้าของ',
@@ -2729,8 +2778,19 @@ function renderApps(){
   box.querySelectorAll('[data-appok]').forEach(b=>b.onclick=()=>decideApp(b.dataset.appok,true));
   box.querySelectorAll('[data-appno]').forEach(b=>b.onclick=()=>decideApp(b.dataset.appno,false));
 }
+const appBusy=new Set();
 async function decideApp(id,ok){
+  if(appBusy.has(id)) return; appBusy.add(id);
+  try{ await decideAppOnce(id,ok) } finally{ appBusy.delete(id) }
+}
+async function decideAppOnce(id,ok){
   const a=apps.find(x=>x.id===id); if(!a) return;
+  if(dbOn && typeof fetchAll==='function'){
+    const {data,error}=await fetchAll('applications');
+    if(error){ syncLabel('ตรวจสถานะคำขอไม่ได้ · ลองอีกครั้ง',false); return }
+    const cur=data.find(x=>x.id===id);
+    if(!cur || cur.status!=='pending'){ alert('คำขอนี้ถูกจัดการไปแล้ว'); return }
+  }
   if(ok){
     const card=document.querySelector(`.app[data-app="${id}"]`);
     const o={...a};
@@ -2748,7 +2808,8 @@ async function decideApp(id,ok){
   const patch={status:ok?'approved':'rejected',decided_at:new Date().toISOString(),
     contract_no:a.contract_no||''};
   if(dbOn && !String(id).startsWith('local-')){
-    try{ await DB.doc('applications/'+id).update(patch) }catch(e){}
+    try{ await DB.doc('applications/'+id).update(patch) }
+    catch(e){ alert('อัปเดตสถานะคำขอไม่สำเร็จ'+(patch.contract_no?' · สัญญา '+patch.contract_no+' เปิดแล้ว อย่ากดอนุมัติซ้ำ':'')) }
   } else { Object.assign(a,patch); renderInbox() }
 }
 async function decide(id,status){
@@ -2849,20 +2910,23 @@ async function tick(key){
   const c=contracts.find(x=>x.no===no), r=recOf(no)[date];
   if(r){
     if(r.status!=='pending'||!r.ids.length){ ftoast('รายการนี้อนุมัติแล้ว ต้องแก้ที่หลังบ้าน',false); return }
+    if(!confirm('ยกเลิกรายการที่รออนุมัติ '+B(r.amount)+' บาท ของ '+c.name+' ?')) return;
     for(const id of r.ids){
-      if(dbOn && !String(id).startsWith('local-')){ try{ await DB.doc('collections/'+id).delete() }catch(e){} }
+      if(dbOn && !String(id).startsWith('local-')){ try{ await DB.doc('collections/'+id).delete() }catch(e){ ftoast('ยกเลิกไม่สำเร็จ',false); return } }
       else { const i=inbox.findIndex(z=>z.id===id); if(i>=0) inbox.splice(i,1) }
     }
     if(!dbOn){ rebuildPayments(); renderAll() }
     ftoast('ยกเลิกรายการวันที่ '+thDate(date),true); return;
   }
   const amt=Math.min(Number(amtStr)||c.daily*7, Math.round(state(c).remain));
+  const day=iso(TODAY);
+  if(!confirm('บันทึกว่ารับเงิน '+B(amt)+' บาท จาก '+c.name+' วันนี้ ('+thDate(day)+') ?')) return;
   const res=await dbAdd('collections',{contract_no:no,customer:c.name,amount:amt,
     installments:Number((amt/c.daily).toFixed(2)),
-    paid_at:date, round_date:date, collector:collector(),note:'ติ๊กจากตาราง',status:'pending',
-    backdated:date<lastRoundDate(), created_at:new Date().toISOString()}, inbox);
+    paid_at:day, round_date:day, collector:collector(),note:'ติ๊กจากตาราง',status:'pending',
+    backdated:false, created_at:new Date().toISOString()}, inbox);
   if(res!==true){ ftoast('ส่งไม่สำเร็จ ลองอีกครั้ง',false); return }
-  ftoast('ติ๊กเก็บวันที่ '+thDate(date)+' · '+B(amt)+' บาท',true);
+  ftoast('บันทึกรับเงิน '+thDate(day)+' · '+B(amt)+' บาท',true);
   renderAll();
 }
 
@@ -3247,7 +3311,7 @@ async function savePayment(no){
   if(day>iso(TODAY)){ ftoast('เลือกวันที่ในอนาคตไม่ได้',false); return }
   const res=await dbAdd('collections',{contract_no:no,customer:c.name,amount:use,
     installments:Number((use/c.daily).toFixed(2)),
-    paid_at:day, round_date:fieldDate(), collector:collector(),
+    paid_at:day, round_date:day, collector:collector(),
     note:document.getElementById('fNote-'+no).value.trim(),status:'pending',
     backdated:fieldDate()<lastRoundDate(),
     created_at:new Date().toISOString()}, inbox);
@@ -3905,6 +3969,7 @@ function showView(v){
 $x('cdRenew').onclick=()=>{
   const c=contracts.find(x=>x.no===selected); if(!c) return; const s=state(c);
   if(s.st==='void'){ toast('สัญญานี้ยกเลิกแล้ว',false); return }
+  if(inbox.some(r=>r.contract_no===c.no&&r.status==='pending')){ toast('สัญญานี้มียอดรออนุมัติ อนุมัติหรือปฏิเสธก่อนแล้วค่อยปิดยอด',false); return }
   renew={no:c.no,name:c.name};
   $x('nName').value=c.name; $x('nPhone').value=c.phone==='—'?'':(c.phone||''); $x('nCust').value=c.id; custTouched.n=true;
   $x('nStart').value=iso(TODAY);
@@ -4009,6 +4074,29 @@ const GROUPS=[['today','งานวันนี้',[['today','ต้องเ�
   const mt=$x('monthTable').closest('.card'); mt.hidden=true;                 // แทนด้วยแดชบอร์ด
   showView('today');
 })();
+const fieldKey=el=>{
+  if(/^f(Amt|Day|Note)-/.test(el.id)) return '#'+el.id;
+  const a=el.closest('[data-app]'); if(a&&el.dataset.f) return `.app[data-app="${a.dataset.app}"] [data-f="${el.dataset.f}"]`;
+  if(el.dataset.amt) return `[data-amt="${el.dataset.amt}"]`;
+  return null;
+};
+['input','change'].forEach(ev=>document.addEventListener(ev,e=>{ const t=e.target;
+  if(t.dataset && !keepTyping.restoring && fieldKey(t)) t.dataset.dirty='1' },true));
+function keepTyping(fn){
+  const act=document.activeElement;
+  const saved=[...document.querySelectorAll('[data-dirty]')].map(el=>({el,k:fieldKey(el),v:el.value,f:el===act})).filter(x=>x.k);
+  fn();
+  keepTyping.restoring=true;
+  saved.forEach(x=>{ if(x.el.isConnected) return; const n=document.querySelector(x.k); if(!n) return;
+    n.value=x.v; n.dataset.dirty='1';
+    n.dispatchEvent(new Event('input',{bubbles:true})); n.dispatchEvent(new Event('change',{bubbles:true}));
+    if(x.f) n.focus({preventScroll:true}) });
+  keepTyping.restoring=false;
+}
+const rawAll=renderAll, rawInbox=renderInbox, rawField=renderField;
+renderAll=function(){ keepTyping(rawAll) };
+renderInbox=function(){ keepTyping(rawInbox) };
+renderField=function(){ keepTyping(rawField) };
 function renderExtra2(){ renderToday(); if(!$x('v-report').hidden) renderReport(); renderCounts(); startCounts() }
 
 ['cDate','eDate','nStart'].forEach(id=>document.getElementById(id).value=iso(TODAY));
