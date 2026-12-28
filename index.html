@@ -833,6 +833,11 @@ button.ghost:hover{background:var(--surface-2)}
 #tdTable td{display:block;border:0;padding:0;text-align:left}#tdTable td:first-child{flex:1 0 100%}
 #tdTable td:nth-child(2)::before{content:"ค้าง "}#tdTable td:nth-child(2)::after{content:" วัน"}
 #tdTable td:nth-child(3)::before{content:"ต้องเก็บ "}#tdTable td:nth-child(4)::before{content:"รับแล้ว "}}
+.dw{position:relative;display:block}
+td .dw,.frow .dw{display:inline-block}
+.dw>input[type=date]{color:transparent!important;width:100%;min-width:128px;cursor:pointer}
+.dw>input::-webkit-datetime-edit,.dw>input::-webkit-date-and-time-value{opacity:0}
+.dw>.dt{position:absolute;left:11px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink);white-space:nowrap}
 tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 .neg{color:var(--bad)}
 .xamt{width:92px}
@@ -1326,7 +1331,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='fd3a3179';
+const BUILD='a2521083';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -1433,7 +1438,8 @@ const iso = x => `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-$
 const addDays=(x,n)=>{const r=new Date(x);r.setDate(r.getDate()+n);return r};
 const dayDiff=(a,b)=>Math.round((a-b)/86400000);
 const THM=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-const thDate = s => { const x = typeof s==='string'?d(s):s; return `${x.getDate()} ${THM[x.getMonth()]} ${x.getFullYear()+543}`; };
+const thDate = s => { const x = typeof s==='string'?d(s):s;           // วัน/เดือน/ปี พ.ศ. เหมือนกันทุกเครื่อง
+  return isNaN(x) ? '—' : `${String(x.getDate()).padStart(2,'0')}/${String(x.getMonth()+1).padStart(2,'0')}/${x.getFullYear()+543}`; };
 const thShort = x => `${x.getDate()}/${x.getMonth()+1}`;
 const B = n => Math.round(n).toLocaleString('th-TH');
 // จำนวนวัน: จ่ายไม่ลงตัวกับค่างวดก็บอกตามจริง เช่น 1,000 ที่วันละ 400 = 2.5 วัน
@@ -4046,15 +4052,15 @@ $x('bkAll').onclick=async()=>{
   $x('bkNote').textContent='สำรองแล้ว: '+Object.entries(out.tables).map(([k,v])=>k+' '+v.length).join(' · ')+(bad.length?' · อ่านไม่ได้: '+bad.join(', '):'');
 };
 $x('bkPay').onclick=()=>csv('payments-'+iso(TODAY)+'.csv',[['วันที่','เลขสัญญา','ลูกค้า','จำนวนเงิน']].concat(
-  payments.map(p=>[p.date,p.no,(contracts.find(c=>c.no===p.no)||{}).name||'',p.amount])));
+  payments.map(p=>[thDate(String(p.date).slice(0,10)),p.no,(contracts.find(c=>c.no===p.no)||{}).name||'',p.amount])));
 $x('bkCon').onclick=()=>csv('contracts-'+iso(TODAY)+'.csv',[['เลขที่','รหัส','ชื่อ','เบอร์','ยอดกู้','ดอก','รวม','วันเริ่ม','เก็บแล้ว','คงเหลือ','สถานะ']].concat(
-  contracts.map(c=>{const s=state(c);return [c.no,c.id,c.name,c.phone,c.amount,c.interest,c.total,c.start,Math.round(s.paid),Math.round(s.remain),ST[s.st][0]]})));
+  contracts.map(c=>{const s=state(c);return [c.no,c.id,c.name,c.phone,c.amount,c.interest,c.total,thDate(c.start),Math.round(s.paid),Math.round(s.remain),ST[s.st][0]]})));
 $x('bkLog').onclick=async()=>{
   if(typeof SB==='undefined'||!SB) return;
   const {data,error}=await SB.from('audit_log').select('at,username,tbl,action,row_key').order('at',{ascending:false}).limit(100);
   $x('bkTable').innerHTML=error?'<tbody><tr><td>ยังอ่านไม่ได้ · รันไฟล์ SQL ก่อน</td></tr></tbody>':
     '<thead><tr><th>เวลา</th><th>ใคร</th><th>ตาราง</th><th>ทำอะไร</th><th>รายการ</th></tr></thead><tbody>'+
-    data.map(r=>`<tr><td>${new Date(r.at).toLocaleString('th-TH')}</td><td>${esc(r.username||'SQL')}</td><td>${esc(r.tbl)}</td><td>${{INSERT:'เพิ่ม',UPDATE:'แก้',DELETE:'ลบ'}[r.action]||r.action}</td><td>${esc(r.row_key||'')}</td></tr>`).join('')+'</tbody>';
+    data.map(r=>`<tr><td>${thDate(new Date(r.at))} ${new Date(r.at).toTimeString().slice(0,5)}</td><td>${esc(r.username||'SQL')}</td><td>${esc(r.tbl)}</td><td>${{INSERT:'เพิ่ม',UPDATE:'แก้',DELETE:'ลบ'}[r.action]||r.action}</td><td>${esc(r.row_key||'')}</td></tr>`).join('')+'</tbody>';
 };
 
 /* ---------- เมนู 6 หมวด ---------- */
@@ -4097,6 +4103,20 @@ const rawAll=renderAll, rawInbox=renderInbox, rawField=renderField;
 renderAll=function(){ keepTyping(rawAll) };
 renderInbox=function(){ keepTyping(rawInbox) };
 renderField=function(){ keepTyping(rawField) };
+const dv=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+function dressDate(el){
+  if(el.parentNode.classList.contains('dw')) return;
+  const w=document.createElement('span'); w.className='dw'; el.before(w); w.appendChild(el);
+  const t=document.createElement('span'); t.className='dt'; w.appendChild(t);
+  const show=()=>{ const v=dv.get.call(el); t.textContent=v?thDate(v):'วัน/เดือน/ปี' };
+  Object.defineProperty(el,'value',{configurable:true,get(){return dv.get.call(el)},set(v){dv.set.call(el,v);show()}});
+  el.addEventListener('input',show); el.addEventListener('change',show);
+  el.addEventListener('click',()=>{ try{ el.showPicker() }catch(e){} });
+  show();
+}
+const dressAll=()=>document.querySelectorAll('input[type="date"]').forEach(dressDate);
+new MutationObserver(dressAll).observe(document.body,{childList:true,subtree:true});
+dressAll();
 function renderExtra2(){ renderToday(); if(!$x('v-report').hidden) renderReport(); renderCounts(); startCounts() }
 
 ['cDate','eDate','nStart'].forEach(id=>document.getElementById(id).value=iso(TODAY));
