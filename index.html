@@ -12,8 +12,8 @@ img{max-width:100%}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 /* ===== ตั้งค่า Supabase: แก้ 2 บรรทัดนี้ให้เป็นของโปรเจกต์คุณ ===== */
-const SUPABASE_URL  = 'https://xxxxxxxxxxxx.supabase.co';
-const SUPABASE_KEY  = 'PUT-YOUR-ANON-PUBLIC-KEY-HERE';
+const SUPABASE_URL  = 'https://izzptrmzhgpwdxinmfnr.supabase.co';
+const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6enB0cm16aGdwd2R4aW5tZm5yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NTA4MDYsImV4cCI6MjEwNzUyNjgwNn0.5u_5RQP6H-2yRiSQBW7EEeS_GS-2NU4QVj-VjsPjk2c';
 /* true = โหมดเดโม มีลูกค้าตัวอย่าง 12 ราย / false = เริ่มจากศูนย์ตอนใช้จริง */
 const DEMO_SEED = false;   // เวอร์ชันจริง: ใช้ข้อมูลจาก Supabase อย่างเดียว
 const BUCKET = 'loan-photos';
@@ -1339,7 +1339,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='43f5415d';
+const BUILD='0d988982';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -1572,7 +1572,7 @@ function payNewestFirst(a,b){
 }
 function rebuildPayments(){
   payments = SEEDED.concat(inbox.filter(r=>r.status==='approved')
-    .map(r=>({no:r.contract_no,date:roundOf(r),paid:r.paid_at||roundOf(r),
+    .map(r=>({id:r.id,no:r.contract_no,date:roundOf(r),paid:r.paid_at||roundOf(r),
               at:String(r.created_at||''),            // เวลาที่บันทึก ใช้เรียงเมื่อวันที่ซ้ำกัน
               amount:Number(r.amount)||0})));
 }
@@ -2172,12 +2172,33 @@ function renderDetail(){
   const ps = payments.filter(p=>p.no===c.no).sort(payNewestFirst);
   const rp = c.amount/c.total;
   document.getElementById('cdHistory').innerHTML =
-    `<thead><tr><th>วันรับเงินจริง</th><th>วันที่ลงบัญชี</th><th class="r">ยอดที่เก็บได้</th><th class="r">ตัดเงินต้น</th><th class="r">กำไร (ดอก)</th><th class="r">คิดเป็นวัน</th></tr></thead><tbody>`+
-    (ps.length?ps.map(p=>`<tr><td>${thDate(p.paid||p.date)}</td>
+    `<thead><tr><th>วันรับเงินจริง</th><th>วันที่ลงบัญชี</th><th class="r">ยอดที่เก็บได้</th><th class="r">ตัดเงินต้น</th><th class="r">กำไร (ดอก)</th><th class="r">คิดเป็นวัน</th>${canDate()?'<th></th>':''}</tr></thead><tbody>`+
+    (ps.length?ps.map(p=>`<tr><td>${canDate()&&dateEdit===p.id
+        ?`<input type="date" data-pd="${p.id}" value="${esc(p.paid||p.date)}" max="${iso(TODAY)}">`:thDate(p.paid||p.date)}</td>
       <td style="color:var(--muted)">${thDate(p.date)}</td><td class="r">${B(p.amount)}</td>
       <td class="r">${B(p.amount*rp)}</td><td class="r">${B(p.amount*(1-rp))}</td>
-      <td class="r">${DN(p.amount/c.daily)}</td></tr>`).join('')
+      <td class="r">${DN(p.amount/c.daily)}</td>${!canDate()?'':`<td class="r" style="white-space:nowrap">${
+        !p.id?'':dateEdit===p.id?`<button class="go" data-pdsave="${p.id}">บันทึก</button> <button class="ghost" data-pdno>ยกเลิก</button>`
+        :`<button class="ghost" data-pdedit="${p.id}">แก้วันที่</button>`}</td>`}</tr>`).join('')
      :`<tr><td colspan="6" style="color:var(--muted)">ยังไม่มีรายการเก็บเงิน</td></tr>`)+'</tbody>';
+  bindDateEdit();
+}
+/* แก้วันที่รับเงิน · เจ้าของเท่านั้น (ฐานข้อมูลบังคับอีกชั้น) */
+let dateEdit=null;
+function canDate(){ return typeof APP_ROLE==='undefined' || APP_ROLE==='owner' }
+function bindDateEdit(){
+  const T=document.getElementById('cdHistory');
+  T.querySelectorAll('[data-pdedit]').forEach(b=>b.onclick=()=>{ dateEdit=b.dataset.pdedit; renderDetail() });
+  T.querySelectorAll('[data-pdno]').forEach(b=>b.onclick=()=>{ dateEdit=null; renderDetail() });
+  T.querySelectorAll('[data-pdsave]').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.pdsave, day=T.querySelector(`[data-pd="${id}"]`).value;
+    if(!day){ alert('เลือกวันที่ก่อน'); return }
+    if(day>iso(TODAY)){ alert('เลือกวันที่ในอนาคตไม่ได้'); return }
+    b.disabled=true;
+    if(await dbPatch('collections',id,{paid_at:day, round_date:day},inbox)){
+      dateEdit=null; renderAll(); renderDetail(); syncLabel('แก้วันที่แล้ว',true) }
+    else { b.disabled=false; alert('แก้วันที่ไม่สำเร็จ ลองอีกครั้ง') }
+  });
 }
 document.getElementById('cdClose').onclick=()=>{selected=null;cdEditing=false;renderCust()};
 document.getElementById('cdEdit').onclick=()=>{cdEditing=!cdEditing;renderDetail()};
@@ -4091,6 +4112,7 @@ const GROUPS=[['today','งานวันนี้',[['today','ต้องเ�
 const fieldKey=el=>{
   if(/^f(Amt|Day|Note)-/.test(el.id)) return '#'+el.id;
   const a=el.closest('[data-app]'); if(a&&el.dataset.f) return `.app[data-app="${a.dataset.app}"] [data-f="${el.dataset.f}"]`;
+  if(el.dataset.pd) return `[data-pd="${el.dataset.pd}"]`;
   if(el.dataset.amt) return `[data-amt="${el.dataset.amt}"]`;
   return null;
 };
