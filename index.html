@@ -1339,7 +1339,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='0d988982';
+const BUILD='fea681a3';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -3842,7 +3842,7 @@ addView('report',`<div class="head"><div><h1>แดชบอร์ด</h1><p>ด
   <select id="rpYear"></select><button class="ghost" id="rpImg">บันทึกเป็นรูป</button><button class="ghost" id="rpCsv">ดาวน์โหลดตาราง</button></div></div>
   <h2 id="rpTitle" style="margin:0 0 10px"></h2>
   <div class="tiles four" id="rpTiles"></div>
-  <div class="card"><header><h2>เก็บได้ เทียบกับ ปล่อยกู้</h2><span class="hint">เขียว = เก็บได้ · เทา = ปล่อยกู้ · ส้ม = กำไรสุทธิ</span></header><div class="body" id="rpChart"></div></div>
+  <div class="card"><header><h2>เก็บได้ เทียบกับ ปล่อยกู้</h2><span class="hint">เขียว = เก็บได้ · ส้ม = ปล่อยกู้ · ม่วง = กำไรสุทธิ</span></header><div class="body" id="rpChart"></div></div>
   <div class="card"><header><h2>ตารางย้อนหลัง</h2><span class="hint">กดที่แถวเพื่อดูรายละเอียด</span></header><div class="scroll"><table id="rpTable"></table></div></div>
   <div class="card"><header><h2 id="rpDetailH">รายละเอียด</h2></header><div class="scroll" style="max-height:420px;overflow:auto"><table id="rpDetail"></table></div></div>`);
 addView('backup',`<div class="head"><div><h1>สำรองข้อมูล</h1><p>ดาวน์โหลดเก็บไว้ในเครื่องอย่างน้อยสัปดาห์ละครั้ง</p></div></div>
@@ -3947,7 +3947,7 @@ function renderReport(){
   const max=Math.max(1,...rows.map(x=>Math.max(x.col,x.loan,Math.abs(x.net)))), W=Math.max(360,rows.length*64), H=200, base=165;
   $x('rpChart').innerHTML=`<div class="scroll"><svg class="xbars" viewBox="0 0 ${W} ${H}" style="max-width:${W*1.6}px;min-width:${Math.min(W,520)}px">`+
     rows.map((x,j)=>{const x0=j*(W/rows.length)+10, bar=(v,dx,f)=>{const h=Math.abs(v)/max*140;return `<rect x="${x0+dx}" y="${base-h}" width="13" height="${h}" fill="${f}" rx="2"><title>${money(v)}</title></rect>`};
-      return bar(x.col,0,'var(--accent)')+bar(x.loan,15,'var(--line)')+bar(x.net,30,x.net<0?'var(--bad)':'var(--warn)')+
+      return bar(x.col,0,'var(--accent)')+bar(x.loan,15,'#ff8a3d')+bar(x.net,30,x.net<0?'var(--bad)':'#7b61e8')+
         `<text x="${x0+21}" y="${base+18}" text-anchor="middle">${rpMode==='y'?+x.k+543:THM[+x.k.slice(5)-1]}</text>`}).join('')+'</svg></div>';
   const tot=k=>rows.reduce((a,x)=>a+x[k],0), flow=['loan','n','col','principal','interest','run','div','net'];
   $x('rpTable').innerHTML=`<thead><tr><th>ช่วง</th>${COLS.map(c=>`<th class="r">${c[1]}</th>`).join('')}</tr></thead><tbody>`+
@@ -4160,6 +4160,126 @@ try{ const n=localStorage.getItem('collector'); if(n) document.getElementById('f
 fillLoanAmounts();
 renderAll();
 startAuth();
+</script>
+
+<!-- ดีไซน์ใหม่ -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+:root,:root[data-theme="dark"],:root:not([data-theme="light"]){
+  --bg:#f4f8f6;--surface:#fff;--surface-2:#eef4f1;--ink:#10231d;--muted:#56665f;--line:#e4ece8;
+  --accent:#0b6b4f;--accent-soft:#e3f4ed;--ok:#137a45;--warn:#8c5a07;--bad:#a32121;color-scheme:light;
+  --font-d:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;--font-b:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif}
+.card,.tile,.fcard,.app,.schema section{border:0!important;border-radius:20px!important;box-shadow:0 4px 18px rgba(10,60,45,.07)}
+.hero,.fsum,.tile.hero{background:linear-gradient(135deg,#0e7a5a,#06442f)!important;border-radius:22px!important;color:#fff}
+.card>header{border-bottom:1px solid var(--line)}
+button.go,button.ghost,.chips button,.todo button,.filters button,.subnav button{border-radius:999px!important}
+button.go{height:44px}
+select,input{border-radius:14px;height:44px;background:#f4f8f6}
+th{background:transparent;text-transform:none;letter-spacing:0;font-size:12.5px}
+.sheet .inner,.slip{border-radius:24px}
+.nav button[aria-current="true"]{border-radius:14px}
+@media (max-width:760px){
+  #app-admin .nav{position:fixed!important;left:0;right:0;bottom:0;top:auto;z-index:15;height:auto;background:#fff;border:0;border-top:1px solid var(--line);
+    box-shadow:0 -4px 18px rgba(10,60,45,.08);justify-content:space-around;gap:0;overflow-x:auto;
+    padding:6px 4px calc(8px + env(safe-area-inset-bottom,0px))}
+  #app-admin .nav button[data-g]{flex:1 0 56px;flex-direction:column;gap:2px;font-size:11px;padding:6px 2px;justify-content:center;min-height:50px;position:relative}
+  #app-admin .nav button[data-g] .dot{display:none}
+  #app-admin .nav button[data-g] svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  #app-admin .nav .navbadge{position:absolute;top:0;right:6px}
+  #app-admin .nav button.exit{position:fixed;top:10px;right:12px;margin:0;font-size:12px;background:#fff;border-radius:999px;padding:7px 12px;z-index:16}
+  #app-admin main{padding-bottom:100px;padding-top:58px}
+}
+@media (max-width:760px){
+  .tiles,.tiles.four,.tiles.three{grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-auto-rows:auto}
+  .tiles>.tile:first-child{grid-column:1/-1}
+  .tile{min-height:88px;padding:12px}
+}
+@media (min-width:761px){ #app-admin .nav button[data-g] svg{display:none} }
+/* ---- สีสัน ---- */
+body{background:linear-gradient(170deg,#e9f7f1 0,#eef5fd 45%,#fdf6ef 100%) fixed!important}
+.c0{--c:#12805c;--g:linear-gradient(135deg,#2bb583,#12805c)} .c1{--c:#d9531e;--g:linear-gradient(135deg,#ff9a5a,#e85d24)}
+.c2{--c:#4653d6;--g:linear-gradient(135deg,#7b8cff,#4653d6)} .c3{--c:#b36b00;--g:linear-gradient(135deg,#ffc53d,#e59300)}
+.c4{--c:#d6336c;--g:linear-gradient(135deg,#ff6b9d,#d6336c)} .c5{--c:#7c3fc9;--g:linear-gradient(135deg,#b47cf5,#7c3fc9)}
+.c6{--c:#1272c4;--g:linear-gradient(135deg,#45b0f5,#1272c4)}
+.tile{position:relative}
+.tile>.k{padding-right:38px}
+.tic{position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:11px;background:var(--g);display:flex;align-items:center;justify-content:center;pointer-events:none}
+.tic svg,.av svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile:not(.hero)>.v{color:var(--c,inherit)}
+.av{display:inline-flex;flex:none;width:40px;height:40px;border-radius:13px;background:var(--g);color:#fff;font-weight:700;font-size:17px;align-items:center;justify-content:center;margin-right:10px;float:left}
+.fcard .top .av{float:none;margin-right:0}
+.prog i,.bar i,.pbar i{background:linear-gradient(90deg,#2bb583,#45b0f5,#7b8cff)!important}
+.hero .prog i{background:linear-gradient(90deg,#ffe28a,#ffb86b)!important}
+.subnav button[aria-current="true"]{background:linear-gradient(135deg,#2bb583,#0b6b4f);border-color:transparent}
+#app-admin .nav button[data-g] svg{stroke:var(--c)}
+#app-admin .nav button[data-g][aria-current="true"]{background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--c)}
+#app-admin .nav button[data-g] .dot{background:var(--c);opacity:1;width:10px;height:10px;border-radius:3px}
+.donut{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:16px}
+.donut i.ring{width:150px;height:150px;border-radius:50%;position:relative;flex:none}
+.donut i.ring::after{content:"";position:absolute;inset:30px;border-radius:50%;background:#fff}
+.donut ul{list-style:none;margin:0;padding:0;flex:1;min-width:150px}
+.donut li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13.5px}
+.donut li span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}
+@media (max-width:600px){
+  #custTable,#custTable tbody{display:block} #custTable thead{display:none}
+  #custTable tr.clickable{display:grid;grid-template-columns:40px minmax(0,1fr) auto;column-gap:10px;row-gap:2px;padding:12px;border-bottom:1px solid var(--line);align-items:center}
+  #custTable tr.clickable td{display:none;border:0;padding:0;background:none;white-space:normal}
+  #custTable tr.clickable td:nth-child(2){display:contents}
+  #custTable tr.clickable .av{grid-area:1/1/4/2;margin:0;float:none}
+  #custTable tr.clickable .nm{display:block;grid-area:1/2;font-weight:600}
+  #custTable tr.clickable td:nth-child(3){display:block;grid-area:2/2;font-size:12px;color:var(--muted)}
+  #custTable tr.clickable td:nth-child(7){display:block;grid-area:1/3;font-weight:700;font-size:17px;text-align:right}
+  #custTable tr.clickable td:nth-child(7)::after{content:"คงเหลือ";display:block;font-weight:400;font-size:11px;color:var(--muted)}
+  #custTable tr.clickable td:nth-child(10){display:block;grid-area:2/3;text-align:right}
+  #custTable tr.clickable td:nth-child(8){display:block;grid-area:3/2/4/4}
+  #custTable tr.clickable td:nth-child(8) .bar{width:calc(100% - 44px)}
+  #custTable tr.drow,#custTable tr.drow>td{display:block;max-width:100%;white-space:normal}
+}
+input[type="checkbox"],input[type="radio"]{width:18px;height:18px;border-radius:5px}
+@media print{body{background:#fff!important}}
+</style>
+<script>
+(()=>{const P={today:'M5 4h14v16H5zM8 9h8M8 13h8',report:'M5 20V11M12 20V5M19 20v-6',cust:'M12 12a4 4 0 100-8 4 4 0 000 8zM5 21a7 7 0 0114 0',inbox:'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5',fin:'M4 7h16v12H4zM4 7l12-3v3M16 13h1',set:'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4'};
+document.querySelectorAll('#app-admin .nav button[data-g]').forEach(b=>b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+P[b.dataset.g]+'"/></svg>'))})();
+
+</script>
+<script>
+(()=>{
+const I={coin:'M12 3a9 9 0 100 18 9 9 0 000-18zM9 10h5a2 2 0 010 4H9M12 7v10',clock:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
+alert:'M12 4l9 16H3zM12 10v4M12 17v.1',up:'M4 16l6-6 4 4 6-7M15 7h5v5',out:'M12 19V5M6 11l6-6 6 6',bag:'M5 8h14l-1 12H6zM9 8a3 3 0 016 0',wallet:'M4 7h16v12H4zM4 7l12-3v3M15 13h2',chart:'M5 20V11M12 20V5M19 20v-6'};
+const rules=[[/ต้นค้าง/,'chart',6],[/ต้องเก็บ|ค้างรับ/,'clock',3],[/ค้าง|หนี้เสีย/,'alert',4],[/ปล่อย/,'out',1],[/ดอก|กำไร/,'up',5],[/ค่าใช้|ปันผล/,'bag',1],[/เงินสด/,'wallet',6],[/ต้น/,'chart',2],[/เก็บ|รับ/,'coin',0]];
+const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+I[k]+'"/></svg>';
+const hash=s=>[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%7;
+const av=name=>{const e=document.createElement('span'); e.className='av c'+hash(name); e.setAttribute('aria-hidden','true');
+  e.textContent=name.replace(/^[เแโใไ]/,'').charAt(0); return e};
+const navC={today:0,report:2,cust:1,inbox:5,fin:3,set:6};
+let donutKey='';
+function run(){
+  document.querySelectorAll('#app-admin .nav button[data-g]').forEach(b=>b.classList.add('c'+navC[b.dataset.g]));
+  document.querySelectorAll('.tile:not(.hero)').forEach((t,i)=>{ if(t.querySelector('.tic')) return;
+    const k=(t.querySelector('.k')||t).textContent, r=rules.find(x=>x[0].test(k))||[0,'chart',i%7];
+    t.classList.add('c'+r[2]); t.insertAdjacentHTML('beforeend','<span class="tic">'+svg(r[1])+'</span>') });
+  document.querySelectorAll('#tdTable tbody td:first-child, .fcard .top').forEach(td=>{ if(td.querySelector('.av')) return;
+    const n=(td.querySelector('b')||td.firstChild); const name=(n&&n.textContent||'').trim(); if(name) td.prepend(av(name)) });
+  document.querySelectorAll('#custTable tr.clickable td:nth-child(2)').forEach(td=>{ if(td.querySelector('.av')) return;
+    const name=td.textContent.trim(); td.innerHTML=''; const n=document.createElement('span'); n.className='nm'; n.textContent=name; td.append(av(name),n) });
+  const tb=document.getElementById('rpTable'), view=document.getElementById('v-report');
+  if(tb&&view){
+    const num=re=>{const t=[...view.querySelectorAll('.tile')].find(t=>re.test(t.querySelector('.k')?.textContent||'')); return t?Number(t.querySelector('.v').textContent.replace(/[^\d.-]/g,''))||0:0};
+    const got=num(/^เก็บได้/), intr=num(/ดอกที่ได้/), lent=num(/ปล่อยกู้/), cost=num(/ค่าใช้/);
+    const data=[['เงินต้นคืน',Math.max(got-intr,0),'#12a474'],['ดอกเบี้ย',intr,'#7b61e8'],['ปล่อยกู้ใหม่',lent,'#ff8a3d'],['ค่าใช้จ่าย + ปันผล',cost,'#ec4f86']];
+    const key=data.map(d=>d[1]).join(), sum=data.reduce((a,d)=>a+d[1],0);
+    let box=document.getElementById('pvDonut');
+    if(!sum&&box){ box.remove(); donutKey=''; }
+    if(sum&&(key!==donutKey||!box)){ donutKey=key;
+      if(!box){box=document.createElement('div'); box.id='pvDonut'; box.className='card'; tb.closest('.card').before(box)}
+      let at=0; const stops=data.map(d=>{const a=at; at+=d[1]/sum*100; return d[2]+' '+a+'% '+at+'%'}).join(',');
+      box.innerHTML='<header><h2>เงินหมุนในช่วงนี้</h2></header><div class="donut"><i class="ring" style="background:conic-gradient('+stops+')"></i><ul>'+data.map(d=>'<li style="--c:'+d[2]+'"><span>'+d[0]+'</span><b>'+d[1].toLocaleString()+'</b></li>').join('')+'</ul></div>' }
+  }
+}
+let q=0; new MutationObserver(()=>{ if(!q) q=requestAnimationFrame(()=>{q=0;run()}) }).observe(document.body,{childList:true,subtree:true});
+setTimeout(run,400);
+})();
 </script>
 
 </body>
