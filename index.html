@@ -12,8 +12,8 @@ img{max-width:100%}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 /* ===== ตั้งค่า Supabase: แก้ 2 บรรทัดนี้ให้เป็นของโปรเจกต์คุณ ===== */
-const SUPABASE_URL  = 'https://izzptrmzhgpwdxinmfnr.supabase.co';
-const SUPABASE_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6enB0cm16aGdwd2R4aW5tZm5yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5NTA4MDYsImV4cCI6MjEwNzUyNjgwNn0.5u_5RQP6H-2yRiSQBW7EEeS_GS-2NU4QVj-VjsPjk2c';
+const SUPABASE_URL  = 'https://xxxxxxxxxxxx.supabase.co';
+const SUPABASE_KEY  = 'PUT-YOUR-ANON-PUBLIC-KEY-HERE';
 /* true = โหมดเดโม มีลูกค้าตัวอย่าง 12 ราย / false = เริ่มจากศูนย์ตอนใช้จริง */
 const DEMO_SEED = false;   // เวอร์ชันจริง: ใช้ข้อมูลจาก Supabase อย่างเดียว
 const BUCKET = 'loan-photos';
@@ -142,6 +142,7 @@ const SBDB = {
     return {
       onSnapshot(next){ return sbSnap(table, next) },
       add(rec){
+        if(APP_ROLE === 'partner') return Promise.reject({code:'readonly', message:'บัญชีดูอย่างเดียว'});
         const sig = table + JSON.stringify({...rec, created_at:0, at:0, decided_at:0});
         if(RECENT.has(sig)) return RECENT.get(sig);
         const run = (async () => {
@@ -173,7 +174,7 @@ const SBDB = {
 };
 /* ---------- ล็อกอิน + สมัครสมาชิกด้วย username ---------- */
 const USER_DOMAIN = 'local.app';     // username จะกลายเป็น <username>@local.app ให้ Supabase
-const ROLE_LABEL = {pending:'รออนุมัติ', collector:'คนเดินเก็บ', owner:'เจ้าของ'};
+const ROLE_LABEL = {pending:'รออนุมัติ', collector:'คนเดินเก็บ', partner:'หุ้นส่วน (ดูอย่างเดียว)', owner:'เจ้าของ'};
 let APP_USER = null, APP_ROLE = null;
 
 const toEmail = u => String(u||'').trim().toLowerCase().replace(/\s+/g,'') + '@' + USER_DOMAIN;
@@ -315,7 +316,11 @@ async function enterApp(user){
   try{ localStorage.setItem('collector', name) }catch(e){}
   const fn = document.getElementById('fName'); if(fn) fn.value = name;
 
-  if(role === 'owner'){
+  if(role === 'partner' && PAGE !== 'admin'){ location.replace('admin.html'); return }
+  if(role === 'partner'){
+    try{ sessionStorage.setItem('adm','1') }catch(e){}
+    document.body.classList.add('ro');
+  } else if(role === 'owner'){
     try{ sessionStorage.setItem('adm','1') }catch(e){}                       // เจ้าของไม่ต้องใส่ PIN
     const nb = document.querySelector('.nav button[data-view="users"]');
     if(nb){ nb.hidden = false; nb.addEventListener('click', renderUsers) }
@@ -326,7 +331,7 @@ async function enterApp(user){
 
   addLogout(name, role, note);
   if(PAGE === 'admin'){
-    if(role !== 'owner'){ location.replace('index.html'); return }
+    if(role !== 'owner' && role !== 'partner'){ location.replace('index.html'); return }
     showAdmin();
   } else if(role === 'owner'){
     const t = document.getElementById('toAdmin'); if(t) t.onclick = () => location.href = 'admin.html';
@@ -383,7 +388,7 @@ function addLogout(name, role, note){
   const host = document.querySelector('#app-field .fhead span');
   if(host) host.appendChild(mk());
   const nav = document.querySelector('#app-admin .navfoot');
-  if(nav){ nav.textContent = name + ' · ' + (role === 'owner' ? 'เจ้าของ' : 'คนเดินเก็บ');
+  if(nav){ nav.textContent = name + ' · ' + (ROLE_LABEL[role] || role);
            nav.appendChild(document.createElement('br')); nav.appendChild(mk()) }
   if(note){ const s = document.getElementById('syncState');
             if(s){ s.textContent = note; s.style.color = 'var(--warn)' } }
@@ -838,6 +843,9 @@ td .dw,.frow .dw{display:inline-block}
 .dw>input[type=date]{color:transparent!important;width:100%;min-width:128px;cursor:pointer}
 .dw>input::-webkit-datetime-edit,.dw>input::-webkit-date-and-time-value{opacity:0}
 .dw>.dt{position:absolute;left:11px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink);white-space:nowrap}
+body.ro .nav button[data-g=inbox],body.ro .nav button[data-g=set],body.ro #subnav button[data-v=loan],body.ro #subnav button[data-v=collect],
+body.ro #toField,body.ro #cdRenew,body.ro #cdEdit,body.ro #cdEditBox,body.ro #ptPayNow,body.ro #v-expense .form,body.ro #ccSave,
+body.ro #v-money .card .body .form,body.ro #tdTable [data-pay],body.ro #tdTable [data-amt],body.ro #tdTable th:nth-child(5){display:none!important}
 tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 .neg{color:var(--bad)}
 .xamt{width:92px}
@@ -1331,7 +1339,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='a2521083';
+const BUILD='43f5415d';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -4117,6 +4125,11 @@ function dressDate(el){
 const dressAll=()=>document.querySelectorAll('input[type="date"]').forEach(dressDate);
 new MutationObserver(dressAll).observe(document.body,{childList:true,subtree:true});
 dressAll();
+function lockReadOnly(){                   // หุ้นส่วน: ดูได้ กดแก้ไม่ได้ (ฐานข้อมูลบังคับอีกชั้น)
+  if(!document.body.classList.contains('ro')) return;
+  document.querySelectorAll('#v-profit input,#v-profit select,#v-profit button,#expTable input,#expTable button').forEach(e=>{ if(!e.disabled) e.disabled=true });
+}
+new MutationObserver(lockReadOnly).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','disabled']});
 function renderExtra2(){ renderToday(); if(!$x('v-report').hidden) renderReport(); renderCounts(); startCounts() }
 
 ['cDate','eDate','nStart'].forEach(id=>document.getElementById(id).value=iso(TODAY));
