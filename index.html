@@ -1101,10 +1101,10 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 
     <!-- กำไร -->
     <section id="v-profit" hidden>
-      <div class="head"><div><h1>กำไร &amp; ปันผล</h1><p>สรุปรายเดือนของปี 2569 และส่วนแบ่งของหุ้นส่วน</p></div></div>
+      <div class="head"><div><h1>กำไร &amp; ปันผล</h1><p>สรุปรายเดือนของปี <span class="yrNow"></span> และส่วนแบ่งของหุ้นส่วน</p></div></div>
       <div class="tiles four" id="profitTiles"></div>
       <div class="card">
-        <header><h2>สรุปรายเดือน 2569</h2><span class="hint">เดือนที่ยังไม่มีรายการเว้นว่างไว้</span></header>
+        <header><h2>สรุปรายเดือน <span class="yrNow"></span></h2><span class="hint">เดือนที่ยังไม่มีรายการเว้นว่างไว้</span></header>
         <div class="scroll"><table id="monthTable"></table></div>
       </div>
       <div class="card">
@@ -1339,7 +1339,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='fea681a3';
+const BUILD='cf632c89';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -1544,9 +1544,10 @@ function rebuildContracts(){
   const fromDb=new Set(dbContracts.map(c=>String(c.no)));
   contracts = BASE.filter(c=>!fromDb.has(String(c.no))).concat(dbContracts);
 }
-function nextContractNo(){              // เลขที่สัญญา ไล่ต่อไปเรื่อย ๆ ทุกใบ
-  let max=0; contracts.forEach(c=>{ const n=Number(String(c.no).slice(4)); if(n>max) max=n });
-  return '2569'+String(max+1).padStart(4,'0');
+function nextContractNo(start){        // ขึ้นต้นด้วยปี พ.ศ. ของวันเริ่มสัญญา · ขึ้นปีใหม่เริ่มนับ 0001
+  const pre=String((start?Number(String(start).slice(0,4)):TODAY.getFullYear())+543);
+  let max=0; contracts.forEach(c=>{ const no=String(c.no); if(no.startsWith(pre)){ const n=Number(no.slice(4)); if(n>max) max=n } });
+  return pre+String(max+1).padStart(4,'0');
 }
 function nextCustId(){                  // รหัสลูกค้า ใช้เฉพาะคนใหม่
   let max=0; contracts.forEach(c=>{ const n=Number(c.id); if(n>max) max=n });
@@ -1645,7 +1646,7 @@ async function freshContracts(){          // ดึงรายการล่�
 }
 async function createContract(o){
   if(dbOn && !(await freshContracts())) return null;
-  const r=rateFor(Number(o.amount),o.plan,o.days,o.interest); let no=nextContractNo();
+  const r=rateFor(Number(o.amount),o.plan,o.days,o.interest); let no=nextContractNo(o.start);
   const mode=o.upfront_mode||UPFRONT_DEFAULT, up=upfrontOf(mode,r.daily,r.days,o.start,o.upfront_amt);
   const c={id:o.cust_id||custIdFor(o),name:o.name,phone:o.phone||'—',no,plan:r.plan,amount:Number(o.amount),
     daily:r.daily,days:r.days,interest:r.interest,total:Number(o.amount)+r.interest,
@@ -1656,7 +1657,7 @@ async function createContract(o){
       try{ await DB.collection('contracts').add(c); break }
       catch(e){
         if(e.code!=='23505' || i>=4 || !(await freshContracts())){ lastDbError=dbErrText(e); return null }
-        no=c.no=nextContractNo();                       // มีคนใช้เลขนี้ไปแล้ว ขยับเลขแล้วลองใหม่
+        no=c.no=nextContractNo(o.start);                       // มีคนใช้เลขนี้ไปแล้ว ขยับเลขแล้วลองใหม่
       }
     }
     dbContracts=dbContracts.filter(x=>x.no!==c.no).concat(c); rebuildContracts();
@@ -2326,7 +2327,7 @@ function loanPreview(){
   const up=upfrontTouched.n ? upfrontOf('custom',r.daily,r.days,iso(start),document.getElementById('nUpfAmt').value)
           : fillUpfront('nUpfAmt',r.daily,r.days);
   const out=amt-up;
-  document.getElementById('nSplit').innerHTML=`<div>เลขที่สัญญา <b>${nextContractNo()}</b></div>
+  document.getElementById('nSplit').innerHTML=`<div>เลขที่สัญญา <b>${nextContractNo(iso(start))}</b></div>
     <div>ค่างวด <b>${B(r.daily)}</b> /วัน</div>
     <div>งวดละ <b>${B(r.daily*7)}</b> × ${nr} ครั้ง</div>
     <div>ดอกเบี้ยรวม <b>${B(r.interest)}</b></div>
@@ -2417,7 +2418,7 @@ function renderExp(){
           :`<button class="ghost" data-eedit="${e.id}">แก้</button>
             <button class="ghost" data-edel="${e.id}" style="color:var(--bad)">ลบ</button>`}</td></tr>`;
       }).join('')+
-    `</tbody><tfoot><tr><th colspan="4">รวมทั้งปี 2569</th><th class="r">${B(sum)}</th><th></th></tr></tfoot>`;
+    `</tbody><tfoot><tr><th colspan="4">รวมทั้งหมด</th><th class="r">${B(sum)}</th><th></th></tr></tfoot>`;
 
   const T=document.getElementById('expTable');
   T.querySelectorAll('[data-eedit]').forEach(b=>b.onclick=()=>{
@@ -2477,13 +2478,16 @@ function renderProfit(){
     <div class="tile"><div class="k">ยอดเก็บได้สะสม</div><div class="v">${B(t.collected)}</div><div class="s">เงินต้นคืนแล้ว ${B(t.principalPaid)}</div></div>
     <div class="tile"><div class="k">ดอกค้างรับ</div><div class="v">${B(contracts.reduce((a,c)=>{const s=state(c);return a+(s.st==='pending'||s.st==='void'?0:c.interest-s.interestPaid)},0))}</div><div class="s">จากสัญญาที่ยังเดินอยู่</div></div>
     <div class="tile"><div class="k">หนี้เสียที่ตัดออก</div><div class="v">0</div><div class="s">ยังไม่มีสัญญาเกินกำหนด 30 วัน</div></div>`;
+  const yr=TODAY.getFullYear();
+  document.querySelectorAll('.yrNow').forEach(e=>e.textContent=yr+543);
   const rows=THM.map((m,i)=>{
-    const ps=payments.filter(p=>Number(p.date.split('-')[1])===i+1);
+    const ym=yr+'-'+String(i+1).padStart(2,'0'), inM=x=>String(x||'').slice(0,7)===ym;
+    const ps=payments.filter(p=>inM(p.date));
     let col=0,pr=0,gr=0;
     ps.forEach(p=>{const c=contracts.find(x=>x.no===p.no),rp=c.amount/c.total;
       col+=p.amount;pr+=p.amount*rp;gr+=p.amount*(1-rp)});
-    const ex=expenses.filter(e=>Number(e.date.split('-')[1])===i+1).reduce((a,e)=>a+e.amount,0);
-    const ln=contracts.filter(c=>Number(c.start.split('-')[1])===i+1&&state(c).st!=='pending')
+    const ex=expenses.filter(e=>inM(e.date)).reduce((a,e)=>a+e.amount,0);
+    const ln=contracts.filter(c=>inM(c.start)&&state(c).st!=='pending')
       .reduce((a,c)=>a+c.amount,0);
     return {m,col,pr,gr,ex,ln,net:gr-ex,any:col||ex||ln};
   });
@@ -2495,7 +2499,7 @@ function renderProfit(){
       <td class="r">${r.ln?B(r.ln):'—'}</td><td class="r">${r.col?B(r.col):'—'}</td><td class="r">${r.pr?B(r.pr):'—'}</td>
       <td class="r">${r.gr?B(r.gr):'—'}</td><td class="r">${r.ex?B(r.ex):'—'}</td>
       <td class="r">${r.any?B(r.net):'—'}</td></tr>`).join('')+
-    `</tbody><tfoot><tr><th>รวมปี 2569</th><th class="r">${B(sum('ln'))}</th><th class="r">${B(sum('col'))}</th>
+    `</tbody><tfoot><tr><th>รวมปี ${yr+543}</th><th class="r">${B(sum('ln'))}</th><th class="r">${B(sum('col'))}</th>
       <th class="r">${B(sum('pr'))}</th><th class="r">${B(sum('gr'))}</th><th class="r">${B(sum('ex'))}</th>
       <th class="r">${B(sum('net'))}</th></tr></tfoot>`;
   renderShare();
@@ -2738,7 +2742,7 @@ function appPreviewRow(card){
   const r=rateFor(v.amt,v.plan,v.days,v.interest);
   const nr=Math.ceil(r.days/7), first=satFrom(addDays(d(v.start),1)), cash=totals().cash;
   const up=upfrontOf('custom',r.daily,r.days,v.start,v.upfront_amt), out=v.amt-up;
-  card.querySelector('[data-out]').innerHTML=`<div>เลขที่สัญญา <b>${nextContractNo()}</b></div>
+  card.querySelector('[data-out]').innerHTML=`<div>เลขที่สัญญา <b>${nextContractNo(v.start)}</b></div>
     <div>ผ่อนวันละ <b>${B(r.daily)}</b> × ${r.days} วัน</div>
     <div>งวดละ <b>${B(r.daily*7)}</b> × ${nr} ครั้ง</div>
     <div>ต้องเก็บรวม <b>${B(v.amt+r.interest)}</b> (กำไร ${B(r.interest)})</div>
