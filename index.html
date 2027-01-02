@@ -1339,7 +1339,7 @@ tr.pick{cursor:pointer} tr.sel td{background:var(--accent-soft)}
 const NOW = new Date();
 const TODAY = new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());
 // ลายเซ็นของไฟล์ · สองเครื่องถ้าเลขนี้ไม่ตรงกัน แปลว่าคนละเวอร์ชัน
-const BUILD='cf632c89';
+const BUILD='122b8345';
 const BUILD_ID = /^[0-9a-f]{8}$/.test(BUILD) ? BUILD : 'ตัวทดลองในแชต';
 let CAP_SRC='เครื่องนี้', LAST_SYNC='—';
 
@@ -4225,19 +4225,32 @@ body{background:linear-gradient(170deg,#e9f7f1 0,#eef5fd 45%,#fdf6ef 100%) fixed
 .donut li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13.5px}
 .donut li span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}
 @media (max-width:600px){
-  #custTable,#custTable tbody{display:block} #custTable thead{display:none}
-  #custTable tr.clickable{display:grid;grid-template-columns:40px minmax(0,1fr) auto;column-gap:10px;row-gap:2px;padding:12px;border-bottom:1px solid var(--line);align-items:center}
-  #custTable tr.clickable td{display:none;border:0;padding:0;background:none;white-space:normal}
-  #custTable tr.clickable td:nth-child(2){display:contents}
-  #custTable tr.clickable .av{grid-area:1/1/4/2;margin:0;float:none}
-  #custTable tr.clickable .nm{display:block;grid-area:1/2;font-weight:600}
-  #custTable tr.clickable td:nth-child(3){display:block;grid-area:2/2;font-size:12px;color:var(--muted)}
-  #custTable tr.clickable td:nth-child(7){display:block;grid-area:1/3;font-weight:700;font-size:17px;text-align:right}
-  #custTable tr.clickable td:nth-child(7)::after{content:"คงเหลือ";display:block;font-weight:400;font-size:11px;color:var(--muted)}
-  #custTable tr.clickable td:nth-child(10){display:block;grid-area:2/3;text-align:right}
-  #custTable tr.clickable td:nth-child(8){display:block;grid-area:3/2/4/4}
-  #custTable tr.clickable td:nth-child(8) .bar{width:calc(100% - 44px)}
-  #custTable tr.drow,#custTable tr.drow>td{display:block;max-width:100%;white-space:normal}
+  #custTable,#custTable>tbody{display:block} #custTable>thead{display:none}
+  #custTable>tbody>tr.clickable{display:grid;grid-template-columns:40px minmax(0,1fr) auto;column-gap:10px;row-gap:2px;padding:12px;border-bottom:1px solid var(--line);align-items:center}
+  #custTable>tbody>tr.clickable td{display:none;border:0;padding:0;background:none;white-space:normal}
+  #custTable>tbody>tr.clickable td:nth-child(2){display:contents}
+  #custTable>tbody>tr.clickable .av{grid-area:1/1/4/2;margin:0;float:none}
+  #custTable>tbody>tr.clickable .nm{display:block;grid-area:1/2;font-weight:600}
+  #custTable>tbody>tr.clickable td:nth-child(3){display:block;grid-area:2/2;font-size:12px;color:var(--muted)}
+  #custTable>tbody>tr.clickable td:nth-child(7){display:block;grid-area:1/3;font-weight:700;font-size:17px;text-align:right}
+  #custTable>tbody>tr.clickable td:nth-child(7)::after{content:"คงเหลือ";display:block;font-weight:400;font-size:11px;color:var(--muted)}
+  #custTable>tbody>tr.clickable td:nth-child(10){display:block;grid-area:2/3;text-align:right}
+  #custTable>tbody>tr.clickable td:nth-child(8){display:block;grid-area:3/2/4/4}
+  #custTable>tbody>tr.clickable td:nth-child(8) .bar{width:calc(100% - 44px)}
+  #custTable>tbody>tr.drow,#custTable>tbody>tr.drow>td{display:block;max-width:100%;white-space:normal}
+  #custDetailCard .app table,#custDetailCard .app tbody{display:block;width:100%}
+  #custDetailCard .app thead{display:none}
+  #custDetailCard .app tr[data-go]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;padding:11px 2px;border-bottom:1px solid var(--line)}
+  #custDetailCard .app tr[data-go] td{display:block;border:0;padding:0;background:none;text-align:left;white-space:normal}
+  #custDetailCard .app tr[data-go] td:nth-child(1){grid-area:1/1;font-weight:700;font-size:16px}
+  #custDetailCard .app tr[data-go] td:nth-child(6){grid-area:1/2;text-align:right}
+  #custDetailCard .app tr[data-go] td:nth-child(2){grid-area:2/1;font-size:12.5px;color:var(--muted)}
+  #custDetailCard .app tr[data-go] td:nth-child(3){grid-area:3/1;font-size:13px}
+  #custDetailCard .app tr[data-go] td:nth-child(3)::before{content:"ยอดกู้ "}
+  #custDetailCard .app tr[data-go] td:nth-child(4){grid-area:3/2;font-size:13px;text-align:right}
+  #custDetailCard .app tr[data-go] td:nth-child(4)::before{content:"เก็บได้ "}
+  #custDetailCard .app tr[data-go] td:nth-child(5){grid-area:2/2;font-size:12.5px;text-align:right;color:var(--muted)}
+  #custDetailCard .app tr[data-go] td:nth-child(5)::before{content:"วันที่ช้า "}
 }
 input[type="checkbox"],input[type="radio"]{width:18px;height:18px;border-radius:5px}
 @media print{body{background:#fff!important}}
@@ -4265,7 +4278,7 @@ function run(){
     t.classList.add('c'+r[2]); t.insertAdjacentHTML('beforeend','<span class="tic">'+svg(r[1])+'</span>') });
   document.querySelectorAll('#tdTable tbody td:first-child, .fcard .top').forEach(td=>{ if(td.querySelector('.av')) return;
     const n=(td.querySelector('b')||td.firstChild); const name=(n&&n.textContent||'').trim(); if(name) td.prepend(av(name)) });
-  document.querySelectorAll('#custTable tr.clickable td:nth-child(2)').forEach(td=>{ if(td.querySelector('.av')) return;
+  document.querySelectorAll('#custTable>tbody>tr.clickable>td:nth-child(2)').forEach(td=>{ if(td.querySelector('.av')) return;
     const name=td.textContent.trim(); td.innerHTML=''; const n=document.createElement('span'); n.className='nm'; n.textContent=name; td.append(av(name),n) });
   const tb=document.getElementById('rpTable'), view=document.getElementById('v-report');
   if(tb&&view){
